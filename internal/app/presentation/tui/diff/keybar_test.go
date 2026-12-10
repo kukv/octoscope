@@ -34,11 +34,12 @@ func inEveryMode(t *testing.T) map[mode]Model {
 
 // TestDiffHintsPerMode: the help lists the keys of the mode on screen, so a
 // mode answering with another mode's keys would teach keys that do nothing.
+// The way out leads: layout.FitKeyBar never drops the first hint.
 func TestDiffHintsPerMode(t *testing.T) {
 	want := map[mode][]string{
 		modeView:    {"esc:back", "c:comment"},
-		modeCompose: {"ctrl+s:send", "esc:cancel"},
-		modeSubmit:  {"tab:event", "ctrl+s:submit", "esc:cancel"},
+		modeCompose: {"esc:cancel", "ctrl+s:send"},
+		modeSubmit:  {"esc:cancel", "tab:event", "ctrl+s:submit"},
 		modeDiscard: {"y:discard", "n:keep"},
 	}
 	for md, m := range inEveryMode(t) {

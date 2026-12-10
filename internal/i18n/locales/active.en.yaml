@@ -204,8 +204,6 @@ confirm:
     other: "Close this issue? "
   reopen_issue:
     other: "Reopen this issue? "
-  yes_no:
-    other: "(y/n)"
   working:
     other: "working..."
 
@@ -374,6 +372,8 @@ footer:
       other: "enter:apply"
     cancel:
       other: "esc:cancel"
+    move:
+      other: "j/k:move"
   compose:
     send:
       other: "ctrl+s:send"
@@ -383,7 +383,7 @@ footer:
     "yes":
       other: "y:yes"
     "no":
-      other: "n:no"
+      other: "n/esc:no"
   error:
     esc:
       other: "esc:back"
@@ -443,9 +443,9 @@ footer:
     cancel:
       other: "esc:cancel"
   discard:
-    yes:
+    "yes":
       other: "y:discard"
-    no:
+    "no":
       other: "n:keep"
   # diff's key bar is built from these, most important first, and dropped
   # from the end when the terminal is too narrow for all of them (see
@@ -650,6 +650,8 @@ merge:
     other: "enter:queue"
   key_refresh:
     other: "r:refresh"
+  key_method:
+    other: "j/k:method"
   key_cancel:
     other: "esc:cancel"
   sending:

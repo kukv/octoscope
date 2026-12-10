@@ -189,7 +189,15 @@ func (m Model) Hints() []string {
 	if m.ctx.CanAutoMerge() && !m.ctx.AutoMergeEnabled {
 		hints = append(hints, i18n.T("merge.key_auto"))
 	}
-	return append(hints, i18n.T("merge.key_refresh"))
+	hints = append(hints, i18n.T("merge.key_refresh"))
+	// j/k moves between the methods; with one there is nowhere to move, and
+	// a queued merge is left with enter whichever method is chosen. It comes
+	// last, the first a narrow box drops: the radio rows already read as a
+	// choice, while nothing on screen says r fetches again.
+	if len(m.ctx.Methods) > 1 && !m.ctx.AutoMergeEnabled {
+		hints = append(hints, i18n.T("merge.key_method"))
+	}
+	return hints
 }
 
 // boxWidth is the popup's outer width, border included: never wider than

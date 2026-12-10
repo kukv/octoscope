@@ -100,14 +100,16 @@ func (m Model) Hints() []string {
 	if m.phase == phaseWorking {
 		return nil
 	}
+	// esc leads where it leaves the mode: layout.FitKeyBar never drops the
+	// first hint, and the way out must not be the one a narrow bar loses.
 	switch m.mode {
 	case modeCompose:
-		return []string{i18n.T("footer.diff_comment.send"), i18n.T("footer.diff_comment.cancel")}
+		return []string{i18n.T("footer.diff_comment.cancel"), i18n.T("footer.diff_comment.send")}
 	case modeSubmit:
 		return []string{
+			i18n.T("footer.submit.cancel"),
 			i18n.T("footer.submit.event"),
 			i18n.T("footer.submit.send"),
-			i18n.T("footer.submit.cancel"),
 		}
 	case modeDiscard:
 		return []string{i18n.T("footer.discard.yes"), i18n.T("footer.discard.no")}

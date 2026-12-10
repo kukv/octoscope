@@ -199,8 +199,6 @@ confirm:
     other: "この Issue をクローズしますか? "
   reopen_issue:
     other: "この Issue を再オープンしますか? "
-  yes_no:
-    other: "(y/n)"
   working:
     other: "処理中..."
 
@@ -363,6 +361,8 @@ footer:
       other: "enter:適用"
     cancel:
       other: "esc:中止"
+    move:
+      other: "j/k:移動"
   compose:
     send:
       other: "ctrl+s:送信"
@@ -372,7 +372,7 @@ footer:
     "yes":
       other: "y:はい"
     "no":
-      other: "n:いいえ"
+      other: "n/esc:いいえ"
   error:
     esc:
       other: "esc:戻る"
@@ -431,9 +431,9 @@ footer:
     cancel:
       other: "esc:取消"
   discard:
-    yes:
+    "yes":
       other: "y:破棄"
-    no:
+    "no":
       other: "n:やめる"
   # diff のキーバーはこの並びから組み立てる。重要なものから先に並べ、
   # 端末幅が足りないときは末尾から落とす（internal/app/presentation/tui/layout.FitKeyBar）。
@@ -629,6 +629,8 @@ merge:
     other: "enter:auto-merge"
   key_refresh:
     other: "r:更新"
+  key_method:
+    other: "j/k:方式"
   key_cancel:
     other: "esc:中止"
   sending:

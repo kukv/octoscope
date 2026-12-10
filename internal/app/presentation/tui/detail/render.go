@@ -159,22 +159,25 @@ func (m Model) Hints() []string {
 	if m.phase == phaseWorking || (m.mode != modeView && m.phase == phaseLoading) {
 		return nil
 	}
+	// esc leads in every mode it leaves: layout.FitKeyBar never drops the
+	// first hint, and the way out must not be the one a narrow bar loses.
 	switch m.mode {
 	case modeCompose:
-		return []string{i18n.T("footer.compose.send"), i18n.T("footer.compose.cancel")}
+		return []string{i18n.T("footer.compose.cancel"), i18n.T("footer.compose.send")}
 	case modeConfirm:
 		return []string{i18n.T("footer.confirm.yes"), i18n.T("footer.confirm.no")}
 	case modePick:
 		return []string{
+			i18n.T("footer.picker.cancel"),
 			i18n.T("footer.picker.toggle"),
 			i18n.T("footer.picker.apply"),
-			i18n.T("footer.picker.cancel"),
+			i18n.T("footer.picker.move"),
 		}
 	case modeSubmit:
 		return []string{
+			i18n.T("footer.submit.cancel"),
 			i18n.T("footer.submit.event"),
 			i18n.T("footer.submit.send"),
-			i18n.T("footer.submit.cancel"),
 		}
 	case modeMerge:
 		return m.merge.Hints()
@@ -289,7 +292,7 @@ func (m Model) confirmView() string {
 	if m.phase == phaseWorking {
 		b.WriteString(m.spin.View() + " " + i18n.T("confirm.working") + "\n")
 	} else {
-		b.WriteString(theme.Dim().Render(i18n.T("confirm.yes_no")))
+		b.WriteString("\n\n" + theme.Dim().Render(m.footer()))
 	}
 	return layout.ClipLines(b.String(), m.width)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -774,10 +775,24 @@ func TestConfirmViewShowsPrompt(t *testing.T) {
 	f := &fakeSource{pr: firstPR()}
 	m := loaded(f, prRef())
 	m, _ = m.Update(key("x"))
-	view := m.View()
-	for _, want := range []string{"Close", "(y/n)"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("confirm view missing %q:\n%s", want, view)
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Close") {
+		t.Errorf("confirm view missing the question:\n%s", view)
+	}
+}
+
+// TestConfirmKeyBarKeepsHelp: the confirmation takes no text, so it opens
+// the help like the other sub-modes, and its bar says so the same way --
+// through the hints, with ?:help last.
+func TestConfirmKeyBarKeepsHelp(t *testing.T) {
+	f := &fakeSource{pr: firstPR()}
+	m := loaded(f, prRef())
+	m, _ = m.Update(key("x"))
+	lines := strings.Split(strings.TrimRight(ansi.Strip(m.View()), "\n"), "\n")
+	bar := lines[len(lines)-1]
+	for _, want := range []string{i18n.T("footer.confirm.yes"), i18n.T("footer.confirm.no"), i18n.T("footer.help")} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the confirm bar %q lacks %q", bar, want)
 		}
 	}
 }
@@ -1494,20 +1509,25 @@ func inEveryMode(t *testing.T) map[mode]Model {
 
 // TestDetailHintsPerMode: the help lists the keys of the mode on screen, so a
 // mode that answered with another mode's keys would teach keys that do
-// nothing there.
+// nothing there. Every key the mode takes is listed, and the way out leads:
+// layout.FitKeyBar never drops the first hint. The view and the merge popup
+// are only checked for their lead; their own lists vary with the item.
 func TestDetailHintsPerMode(t *testing.T) {
-	want := map[mode]string{
-		modeView:    "esc:back",
-		modeCompose: "ctrl+s:send",
-		modeConfirm: "y:yes",
-		modePick:    "space:toggle",
-		modeSubmit:  "tab:event",
-		modeMerge:   "esc:cancel",
+	want := map[mode][]string{
+		modeView:    {"esc:back"},
+		modeCompose: {"esc:cancel", "ctrl+s:send"},
+		modeConfirm: {"y:yes", "n/esc:no"},
+		modePick:    {"esc:cancel", "space:toggle", "enter:apply", "j/k:move"},
+		modeSubmit:  {"esc:cancel", "tab:event", "ctrl+s:submit"},
+		modeMerge:   {"esc:cancel"},
 	}
 	for md, m := range inEveryMode(t) {
-		hints := m.Hints()
-		if len(hints) == 0 || hints[0] != want[md] {
-			t.Errorf("%v: Hints() = %q, want %q first", md, hints, want[md])
+		got := m.Hints()
+		if len(got) < len(want[md]) || !slices.Equal(got[:len(want[md])], want[md]) {
+			t.Errorf("%v: Hints() = %q, want it to start with %q", md, got, want[md])
+		}
+		if md != modeView && md != modeMerge && len(got) != len(want[md]) {
+			t.Errorf("%v: Hints() = %q, want exactly %q", md, got, want[md])
 		}
 	}
 }

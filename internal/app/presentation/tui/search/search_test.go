@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/text/language"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -977,5 +978,28 @@ func TestSearchFieldHasNoHelp(t *testing.T) {
 	}
 	if bar := ansi.Strip(m.keyBar()); strings.Contains(bar, help) {
 		t.Errorf("typing in the field: the key bar offers %q: %q", help, bar)
+	}
+}
+
+// TestSavedPickerBarListsEveryKey: the saved-query picker opens no help (it
+// holds q and the tab keys back like a field does), so its bar is the only
+// place its keys are written, j/k included, and all of them must fit at
+// ja/80.
+func TestSavedPickerBarListsEveryKey(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+
+	m := newTestModel(t, &fakeStore{})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	m = m.SetSavedQueries([]domain.SavedQuery{{Name: "a", Query: "is:open"}, {Name: "b", Query: "is:closed"}})
+	m, _ = press(m, "ctrl+o")
+	if m.mode != modePicker {
+		t.Fatalf("setup: mode = %v, want the picker", m.mode)
+	}
+	bar := ansi.Strip(m.keyBar())
+	for _, id := range []string{"footer.search.cancel", "footer.search.apply", "footer.search.remove", "footer.search.move"} {
+		if want := i18n.T(id); !strings.Contains(bar, want) {
+			t.Errorf("the picker's bar %q lacks %q", bar, want)
+		}
 	}
 }

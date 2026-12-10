@@ -170,7 +170,12 @@ func (m Model) keyBarHelp() string {
 // FitKeyBar never drops the first hint: it is the only way out.
 func (m Model) Hints() []string {
 	if m.mode == modePicker {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply"), i18n.T("footer.search.remove")}
+		return []string{
+			i18n.T("footer.search.cancel"),
+			i18n.T("footer.search.apply"),
+			i18n.T("footer.search.remove"),
+			i18n.T("footer.search.move"),
+		}
 	}
 	if m.Capturing() {
 		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
