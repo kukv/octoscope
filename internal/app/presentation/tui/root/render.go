@@ -14,6 +14,8 @@ import (
 func (m Model) View() tea.View {
 	var content string
 	switch top, ok := m.top(); {
+	case m.help != nil:
+		content = helpView(m.help, m.width, m.height)
 	case m.errText != "":
 		content = m.errorView()
 	case ok && top == overlayDiff:
@@ -127,7 +129,7 @@ func (m Model) summary() string {
 func (m Model) errorView() string {
 	return theme.Error().Bold(true).Render(i18n.T("app.error_title")) + "\n\n" +
 		wrap(m.errText, m.width) + "\n\n" +
-		theme.Dim().Render(layout.FitKeyBar(m.errorHints(), "", m.width))
+		theme.Dim().Render(layout.FitKeyBar(m.errorHints(), i18n.T("footer.help"), m.width))
 }
 
 // errorHints is the error screen's key bar, most important hint first. esc

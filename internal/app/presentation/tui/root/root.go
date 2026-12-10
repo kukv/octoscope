@@ -201,6 +201,12 @@ type Model struct {
 	stack   []overlay
 	errText string
 
+	// help is the list of keys shown over everything, taken from the screen
+	// underneath when ? was pressed. nil means the help is closed. It is not
+	// an overlay on the stack: closing it always returns to the screen it
+	// was opened from, and nothing opens on top of it.
+	help []string
+
 	// errOverlay names which overlay's fetch produced errText, when any did
 	// (errFromOverlay). A tab's failure is not tied to an overlay at all: it
 	// can arrive while an overlay sits on top of the stack (submit a review
@@ -574,6 +580,8 @@ func (m Model) failOverlay(err error, o overlay) (tea.Model, tea.Cmd) {
 // failures are translated; anything GitHub said is shown as it said it
 // (.claude/rules/errors.md).
 func (m Model) showError(err error) (tea.Model, tea.Cmd) {
+	// The user has to act on an error; it must not wait behind the help.
+	m.help = nil
 	var noBrowser *browser.NoneError
 	switch {
 	case errors.Is(err, domain.ErrBackendUnavailable):
@@ -594,6 +602,22 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// it would never arrive.
 	if msg.String() == "ctrl+c" {
 		return m, m.quit()
+	}
+
+	// The help takes every key while it is open, so none reaches the screen
+	// it hides. q and the tab keys are swallowed too: only ? and esc close it.
+	if m.help != nil {
+		if s := msg.String(); s == "?" || s == "esc" {
+			m.help = nil
+		}
+		return m, nil
+	}
+	// A view that ignores every key offers none, and has no help to open.
+	if msg.String() == "?" && !m.activeCapturing() {
+		if hints := m.activeHints(); len(hints) > 0 {
+			m.help = hints
+			return m, nil
+		}
 	}
 
 	if m.errText != "" {

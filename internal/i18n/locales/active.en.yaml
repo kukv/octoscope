@@ -654,3 +654,10 @@ merge:
     other: "esc:cancel"
   sending:
     other: "sending it to GitHub"
+
+# the full-screen list of keys that ? opens over any view.
+help:
+  title:
+    other: "Keys"
+  close:
+    other: "?/esc:close"

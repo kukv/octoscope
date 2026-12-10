@@ -633,3 +633,10 @@ merge:
     other: "esc:中止"
   sending:
     other: "GitHub に送信中"
+
+# ? でどのビューからでも開く、キーの一覧。
+help:
+  title:
+    other: "キー一覧"
+  close:
+    other: "?/esc:閉じる"
