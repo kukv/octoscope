@@ -17,7 +17,8 @@ const tabGap = "  "
 // place, not to every child. Broadcasting would let a click on the board move
 // the repository list's cursor as well.
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if m.errText != "" {
+	// A click under the help would move a selection the user cannot see.
+	if m.helpOpen || m.errText != "" {
 		return m, nil
 	}
 	// A view on top of the stack is drawn from the top of the screen, so its

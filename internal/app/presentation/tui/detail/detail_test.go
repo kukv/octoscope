@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -774,10 +775,24 @@ func TestConfirmViewShowsPrompt(t *testing.T) {
 	f := &fakeSource{pr: firstPR()}
 	m := loaded(f, prRef())
 	m, _ = m.Update(key("x"))
-	view := m.View()
-	for _, want := range []string{"Close", "(y/n)"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("confirm view missing %q:\n%s", want, view)
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Close") {
+		t.Errorf("confirm view missing the question:\n%s", view)
+	}
+}
+
+// TestConfirmKeyBarKeepsHelp: the confirmation takes no text, so it opens
+// the help like the other sub-modes, and its bar says so the same way --
+// through the hints, with ?:help last.
+func TestConfirmKeyBarKeepsHelp(t *testing.T) {
+	f := &fakeSource{pr: firstPR()}
+	m := loaded(f, prRef())
+	m, _ = m.Update(key("x"))
+	lines := strings.Split(strings.TrimRight(ansi.Strip(m.View()), "\n"), "\n")
+	bar := lines[len(lines)-1]
+	for _, want := range []string{i18n.T("footer.confirm.yes"), i18n.T("footer.confirm.no"), i18n.T("footer.help")} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the confirm bar %q lacks %q", bar, want)
 		}
 	}
 }
@@ -1456,5 +1471,109 @@ func TestResizeKeepsThePlaceInTheBody(t *testing.T) {
 
 	if got := m.body.YOffset(); got != before {
 		t.Errorf("YOffset = %d after a resize, want the place to be kept at %d", got, before)
+	}
+}
+
+// inEveryMode opens each mode the detail view has, the way a user reaches it.
+func inEveryMode(t *testing.T) map[mode]Model {
+	t.Helper()
+	f := &fakeSource{
+		pr:        labelledPR(),
+		labels:    []domain.Label{{Name: "bug"}, {Name: "wip"}},
+		reviewCtx: domain.ReviewContext{PullRequest: "PR_1"},
+	}
+	view := loaded(f, prRef())
+	view, _ = view.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	compose, _ := view.Update(key("c"))
+	confirm, _ := view.Update(key("x"))
+	opening, cmd := view.Update(key("v"))
+	submit, _ := opening.Update(cmd())
+	merging, _ := view.Update(key("m"))
+	picking, cmd := view.Update(key("l"))
+	picking, _ = picking.Update(cmd())
+	ms := map[mode]Model{
+		modeView:    view,
+		modeCompose: compose,
+		modeConfirm: confirm,
+		modePick:    picking,
+		modeSubmit:  submit,
+		modeMerge:   merging,
+	}
+	for want, m := range ms {
+		if m.mode != want || m.phase != phaseIdle {
+			t.Fatalf("precondition: mode/phase = %v/%v, want %v/idle", m.mode, m.phase, want)
+		}
+	}
+	return ms
+}
+
+// TestDetailHintsPerMode: the help lists the keys of the mode on screen, so a
+// mode that answered with another mode's keys would teach keys that do
+// nothing there. Every key the mode takes is listed, and the way out leads:
+// layout.FitKeyBar never drops the first hint. The view and the merge popup
+// are only checked for their lead; their own lists vary with the item.
+func TestDetailHintsPerMode(t *testing.T) {
+	want := map[mode][]string{
+		modeView:    {"esc:back"},
+		modeCompose: {"esc:cancel", "ctrl+s:send"},
+		modeConfirm: {"y:yes", "n/esc:no"},
+		modePick:    {"esc:cancel", "space:toggle", "enter:apply", "j/k:move"},
+		modeSubmit:  {"esc:cancel", "tab:event", "ctrl+s:submit"},
+		modeMerge:   {"esc:cancel"},
+	}
+	for md, m := range inEveryMode(t) {
+		got := m.Hints()
+		if len(got) < len(want[md]) || !slices.Equal(got[:len(want[md])], want[md]) {
+			t.Errorf("%v: Hints() = %q, want it to start with %q", md, got, want[md])
+		}
+		if md != modeView && md != modeMerge && len(got) != len(want[md]) {
+			t.Errorf("%v: Hints() = %q, want exactly %q", md, got, want[md])
+		}
+	}
+}
+
+// TestHintsEmptyWhileWorking: while an edit is in flight every key is
+// ignored, so there is nothing to list and no help to open over it.
+func TestHintsEmptyWhileWorking(t *testing.T) {
+	f := &fakeSource{
+		pr:     labelledPR(),
+		labels: []domain.Label{{Name: "bug"}, {Name: "wip"}},
+	}
+	m := openPicker(t, f, prRef(), "l")
+	m, _ = m.Update(key("space"))
+	m, _ = m.Update(key("enter")) // the edit cmd is deliberately not run
+	if m.phase != phaseWorking {
+		t.Fatalf("precondition: phase = %v, want the edit in flight", m.phase)
+	}
+	if hints := m.Hints(); len(hints) != 0 {
+		t.Errorf("Hints() = %q while the edit is in flight, want none", hints)
+	}
+}
+
+// TestDetailCapturingOnlyWhileTyping: only the composer and the review popup
+// take text. Anywhere else, claiming the keys would leave ? and the root's
+// keys dead; in those two, not claiming them would make ? open the help
+// mid-sentence.
+func TestDetailCapturingOnlyWhileTyping(t *testing.T) {
+	for md, m := range inEveryMode(t) {
+		want := md == modeCompose || md == modeSubmit
+		if got := m.Capturing(); got != want {
+			t.Errorf("%v: Capturing() = %v, want %v", md, got, want)
+		}
+	}
+}
+
+// TestTypingBarsLeaveHelpOff: ? is a character while the user types, so a
+// bar that offered it there would promise a key that types instead.
+func TestTypingBarsLeaveHelpOff(t *testing.T) {
+	ms := inEveryMode(t)
+	help := i18n.T("footer.help")
+	for _, md := range []mode{modeCompose, modeSubmit} {
+		if view := ansi.Strip(ms[md].View()); strings.Contains(view, help) {
+			t.Errorf("%v offers %q while taking text:\n%s", md, help, view)
+		}
+	}
+	if view := ansi.Strip(ms[modePick].View()); !strings.Contains(view, help) {
+		t.Errorf("the picker's bar dropped %q:\n%s", help, view)
 	}
 }

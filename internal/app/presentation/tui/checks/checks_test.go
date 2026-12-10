@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/text/language"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -888,6 +890,17 @@ func TestTheLogDoesNotWrap(t *testing.T) {
 	for i, line := range strings.Split(m.View(), "\n") {
 		if w := ansi.StringWidth(line); w > 80 {
 			t.Fatalf("line %d is %d columns wide, want at most 80:\n%s", i, w, line)
+		}
+	}
+}
+
+func TestChecksKeyBarKeepsHelp(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+	bar := ansi.Strip(open(t, 80).keyBar())
+	for _, want := range []string{i18n.T("footer.checks.esc"), i18n.T("footer.help")} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the key bar dropped %q at ja/80: %q", want, bar)
 		}
 	}
 }

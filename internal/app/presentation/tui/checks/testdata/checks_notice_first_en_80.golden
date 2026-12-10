@@ -27,4 +27,4 @@
                       [38;2;38;45;57m│[m
                       [38;2;38;45;57m│[m
 [38;2;248;81;73mCould not fetch · HTTP 502: Bad Gateway[m
-[38;2;139;148;158mesc:back  j/k:move  enter:log  L:full log  R:rerun  h/l:pane  o:web  r:refresh[m
+[38;2;139;148;158mesc:back  j/k:move  enter:log  L:full log  R:rerun  h/l:pane  o:web  ?:help[m

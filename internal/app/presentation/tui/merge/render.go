@@ -147,25 +147,27 @@ func blockText(b domain.MergeBlock) string {
 }
 
 func (m Model) keyBar() string {
-	hints := m.hints()
+	hints := m.Hints()
 	if len(hints) == 0 {
 		return ""
 	}
-	return theme.Dim().Render(layout.FitKeyBar(hints, m.boxWidth()-4))
+	return theme.Dim().Render(layout.FitKeyBar(hints, i18n.T("footer.help"), m.boxWidth()-4))
 }
 
-// hints names only the keys that act in the state the popup is in. A bar
+// Hints names only the keys that act in the state the popup is in. A bar
 // that offers enter while merging is blocked, or space where the box is not
 // on offer, teaches the wrong keys and makes the popup look broken when they
 // do nothing.
-func (m Model) hints() []string {
+func (m Model) Hints() []string {
 	switch {
 	case m.sending:
 		return nil // every key is ignored until GitHub answers
 	case m.loading:
-		return []string{i18n.T("merge.key_refresh"), i18n.T("merge.key_cancel")}
+		return []string{i18n.T("merge.key_cancel"), i18n.T("merge.key_refresh")}
 	}
-	var hints []string
+	// esc leads because FitKeyBar never drops the first hint: it is the only
+	// way out of the popup.
+	hints := []string{i18n.T("merge.key_cancel")}
 	switch {
 	case m.ctx.AutoMergeEnabled:
 		hints = append(hints, i18n.T("merge.key_auto_off"))
@@ -187,7 +189,15 @@ func (m Model) hints() []string {
 	if m.ctx.CanAutoMerge() && !m.ctx.AutoMergeEnabled {
 		hints = append(hints, i18n.T("merge.key_auto"))
 	}
-	return append(hints, i18n.T("merge.key_refresh"), i18n.T("merge.key_cancel"))
+	hints = append(hints, i18n.T("merge.key_refresh"))
+	// j/k moves between the methods; with one there is nowhere to move, and
+	// a queued merge is left with enter whichever method is chosen. It comes
+	// last, the first a narrow box drops: the radio rows already read as a
+	// choice, while nothing on screen says r fetches again.
+	if len(m.ctx.Methods) > 1 && !m.ctx.AutoMergeEnabled {
+		hints = append(hints, i18n.T("merge.key_method"))
+	}
+	return hints
 }
 
 // boxWidth is the popup's outer width, border included: never wider than

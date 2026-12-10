@@ -25,6 +25,13 @@ func (m Model) View() tea.View {
 	default:
 		content = m.tabRow() + "\n\n" + m.activeTab()
 	}
+	if m.helpOpen {
+		// Narrower than the heading, the margins go before the heading does.
+		minPopup := min(ansi.StringWidth(i18n.T("help.title"))+helpHeadingGap+
+			ansi.StringWidth(i18n.T("help.close"))+helpFrame, m.width)
+		box := helpPopup(m.activeHints(), max(m.width-2*helpMargin, minPopup), m.height)
+		content = overlayCentre(content, box, m.width, m.height)
+	}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	// Nothing else turns the mouse on: without this the terminal reports no
@@ -127,7 +134,7 @@ func (m Model) summary() string {
 func (m Model) errorView() string {
 	return theme.Error().Bold(true).Render(i18n.T("app.error_title")) + "\n\n" +
 		wrap(m.errText, m.width) + "\n\n" +
-		theme.Dim().Render(layout.FitKeyBar(m.errorHints(), m.width))
+		theme.Dim().Render(layout.FitKeyBar(m.errorHints(), i18n.T("footer.help"), m.width))
 }
 
 // errorHints is the error screen's key bar, most important hint first. esc

@@ -204,8 +204,6 @@ confirm:
     other: "Close this issue? "
   reopen_issue:
     other: "Reopen this issue? "
-  yes_no:
-    other: "(y/n)"
   working:
     other: "working..."
 
@@ -368,16 +366,46 @@ footer:
     candidates:
       other: "tab:suggestions"
   picker:
-    other: "space:toggle  enter:apply  esc:cancel"
+    toggle:
+      other: "space:toggle"
+    apply:
+      other: "enter:apply"
+    cancel:
+      other: "esc:cancel"
+    move:
+      other: "j/k:move"
   compose:
-    other: "ctrl+s:send  esc:cancel"
+    send:
+      other: "ctrl+s:send"
+    cancel:
+      other: "esc:cancel"
+  confirm:
+    "yes":
+      other: "y:yes"
+    "no":
+      other: "n/esc:no"
   error:
     esc:
       other: "esc:back"
     quit:
       other: "q:quit"
+  help:
+    other: "?:help"
   work:
-    other: "h/l:column  j/k:move  enter:detail  r:refresh  d:diff  s:checks  q:quit"
+    column:
+      other: "h/l:column"
+    move:
+      other: "j/k:move"
+    open:
+      other: "enter:detail"
+    refresh:
+      other: "r:refresh"
+    diff:
+      other: "d:diff"
+    checks:
+      other: "s:checks"
+    quit:
+      other: "q:quit"
   # detail's key bar is built from these, most important first, and dropped
   # from the end when the terminal is too narrow for all of them (see
   # internal/app/presentation/tui/layout.FitKeyBar, the same mechanism as diff's below). esc
@@ -408,9 +436,17 @@ footer:
     assign:
       other: "a:assign"
   submit:
-    other: "tab:event  ctrl+s:submit  esc:cancel"
+    event:
+      other: "tab:event"
+    send:
+      other: "ctrl+s:submit"
+    cancel:
+      other: "esc:cancel"
   discard:
-    other: "y:discard  n:keep"
+    "yes":
+      other: "y:discard"
+    "no":
+      other: "n:keep"
   # diff's key bar is built from these, most important first, and dropped
   # from the end when the terminal is too narrow for all of them (see
   # internal/app/presentation/tui/layout.FitKeyBar). esc is first because it must never be
@@ -437,7 +473,10 @@ footer:
     refresh:
       other: "r:refresh"
   diff_comment:
-    other: "ctrl+s:send  esc:cancel"
+    send:
+      other: "ctrl+s:send"
+    cancel:
+      other: "esc:cancel"
   # checks' key bar is built from these, most important first, and dropped
   # from the end when the terminal is too narrow for all of them (see
   # internal/app/presentation/tui/layout.FitKeyBar, the same mechanism as diff's above). esc
@@ -454,6 +493,12 @@ footer:
       other: "L:full log"
     rerun:
       other: "R:rerun"
+    rerun_cancel:
+      other: "esc:cancel"
+    rerun_scope:
+      other: "j/k:scope"
+    rerun_send:
+      other: "enter:rerun"
     pane:
       other: "h/l:pane"
     open:
@@ -605,7 +650,16 @@ merge:
     other: "enter:queue"
   key_refresh:
     other: "r:refresh"
+  key_method:
+    other: "j/k:method"
   key_cancel:
     other: "esc:cancel"
   sending:
     other: "sending it to GitHub"
+
+# the full-screen list of keys that ? opens over any view.
+help:
+  title:
+    other: "Keys"
+  close:
+    other: "?/esc:close"

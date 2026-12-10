@@ -474,6 +474,10 @@ func (m Model) tick(msg spinner.TickMsg) (Model, tea.Cmd) {
 	return m, cmd
 }
 
+// Capturing says the view is taking text, so every key, ? included, belongs
+// to it rather than to the root.
+func (m Model) Capturing() bool { return m.mode == modeCompose || m.mode == modeSubmit }
+
 func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch m.mode {
 	case modeCompose:

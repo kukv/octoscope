@@ -27,4 +27,4 @@
 [1mRerun security[m
 [48;2;29;39;53monly the failed jobs[m
 the whole workflow
-[38;2;139;148;158mesc:back  j/k:move  enter:log  L:full log  R:rerun  h/l:pane  o:web  r:refresh[m
+[38;2;139;148;158mesc:cancel  j/k:scope  enter:rerun  ?:help[m

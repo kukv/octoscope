@@ -52,13 +52,27 @@ func (m Model) View() string {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(checksHints(), m.width))
+	hints := m.Hints()
+	if len(hints) == 0 {
+		return ""
+	}
+	return theme.Dim().Render(layout.FitKeyBar(hints, i18n.T("footer.help"), m.width))
 }
 
-// checksHints is the checks view's key bar, most important hint first. esc
-// is first because layout.FitKeyBar never drops it: it is the only way out
-// of the view.
-func checksHints() []string {
+// Hints is the checks view's key bar, most important hint first. esc is
+// first because layout.FitKeyBar never drops it: it is the only way out of
+// the view; in the rerun popup it is the popup's own way out.
+func (m Model) Hints() []string {
+	if m.mode == modeRerun {
+		if m.rerunPhase == rerunWorking {
+			return nil // every key is swallowed until GitHub answers
+		}
+		return []string{
+			i18n.T("footer.checks.rerun_cancel"),
+			i18n.T("footer.checks.rerun_scope"),
+			i18n.T("footer.checks.rerun_send"),
+		}
+	}
 	return []string{
 		i18n.T("footer.checks.esc"),
 		i18n.T("footer.checks.move"),

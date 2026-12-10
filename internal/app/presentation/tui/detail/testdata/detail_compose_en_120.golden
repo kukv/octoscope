@@ -35,4 +35,4 @@
 [38;5;240m[37m┃ [m[m[30m [m                                                                                                                     
 [38;5;240m[37m┃ [m[m[30m [m                                                                                                                     
 
-[38;2;139;148;158mctrl+s:send  esc:cancel[m
+[38;2;139;148;158mesc:cancel  ctrl+s:send[m

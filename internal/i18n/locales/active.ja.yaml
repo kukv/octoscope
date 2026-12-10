@@ -199,8 +199,6 @@ confirm:
     other: "この Issue をクローズしますか? "
   reopen_issue:
     other: "この Issue を再オープンしますか? "
-  yes_no:
-    other: "(y/n)"
   working:
     other: "処理中..."
 
@@ -357,16 +355,46 @@ footer:
     candidates:
       other: "tab:候補へ"
   picker:
-    other: "space:選択  enter:適用  esc:中止"
+    toggle:
+      other: "space:選択"
+    apply:
+      other: "enter:適用"
+    cancel:
+      other: "esc:中止"
+    move:
+      other: "j/k:移動"
   compose:
-    other: "ctrl+s:送信  esc:中止"
+    send:
+      other: "ctrl+s:送信"
+    cancel:
+      other: "esc:中止"
+  confirm:
+    "yes":
+      other: "y:はい"
+    "no":
+      other: "n/esc:いいえ"
   error:
     esc:
       other: "esc:戻る"
     quit:
       other: "q:終了"
+  help:
+    other: "?:ヘルプ"
   work:
-    other: "h/l:列  j/k:移動  enter:詳細  r:再取得  d:diff  s:checks  q:終了"
+    column:
+      other: "h/l:列"
+    move:
+      other: "j/k:移動"
+    open:
+      other: "enter:詳細"
+    refresh:
+      other: "r:再取得"
+    diff:
+      other: "d:diff"
+    checks:
+      other: "s:checks"
+    quit:
+      other: "q:終了"
   # detail のキーバーはこの並びから組み立てる。重要なものから先に並べ、
   # 端末幅が足りないときは末尾から落とす（internal/app/presentation/tui/layout.FitKeyBar。
   # diff の下の同じ仕組み）。esc は先頭に置く — 落としてはいけない
@@ -396,9 +424,17 @@ footer:
     assign:
       other: "a:担当"
   submit:
-    other: "tab:種別  ctrl+s:提出  esc:取消"
+    event:
+      other: "tab:種別"
+    send:
+      other: "ctrl+s:提出"
+    cancel:
+      other: "esc:取消"
   discard:
-    other: "y:破棄  n:やめる"
+    "yes":
+      other: "y:破棄"
+    "no":
+      other: "n:やめる"
   # diff のキーバーはこの並びから組み立てる。重要なものから先に並べ、
   # 端末幅が足りないときは末尾から落とす（internal/app/presentation/tui/layout.FitKeyBar）。
   # esc は先頭に置く — 落としてはいけない唯一の出口だから。
@@ -424,7 +460,10 @@ footer:
     refresh:
       other: "r:再取得"
   diff_comment:
-    other: "ctrl+s:送信  esc:取消"
+    send:
+      other: "ctrl+s:送信"
+    cancel:
+      other: "esc:取消"
   # diff の下と同じ仕組み（internal/app/presentation/tui/layout.FitKeyBar）で、checks の
   # キーバーはこの並びから組み立てる。esc は先頭に置く — 落としてはいけない
   # 唯一の出口だから。
@@ -439,6 +478,12 @@ footer:
       other: "L:全ログ"
     rerun:
       other: "R:再実行"
+    rerun_cancel:
+      other: "esc:中止"
+    rerun_scope:
+      other: "j/k:範囲"
+    rerun_send:
+      other: "enter:再実行"
     pane:
       other: "h/l:ペイン"
     open:
@@ -584,7 +629,16 @@ merge:
     other: "enter:auto-merge"
   key_refresh:
     other: "r:更新"
+  key_method:
+    other: "j/k:方式"
   key_cancel:
     other: "esc:中止"
   sending:
     other: "GitHub に送信中"
+
+# ? でどのビューからでも開く、キーの一覧。
+help:
+  title:
+    other: "キー一覧"
+  close:
+    other: "?/esc:閉じる"

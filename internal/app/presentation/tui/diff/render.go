@@ -80,17 +80,42 @@ func (m Model) View() string {
 	return strings.Join(append(lines, m.keyBar()), "\n")
 }
 
+// keyBar is the bar of the mode on screen, built from Hints. ?:help stays off
+// while the view takes text: there ? is a character.
 func (m Model) keyBar() string {
+	hints := m.Hints()
+	if len(hints) == 0 {
+		return "" // every key is ignored; layout.FitKeyBar needs a first hint
+	}
+	help := i18n.T("footer.help")
+	if m.Capturing() {
+		help = ""
+	}
+	return theme.Dim().Render(layout.FitKeyBar(hints, help, m.width))
+}
+
+// Hints lists the keys that act in the mode on screen, most important first,
+// and none while every key is ignored.
+func (m Model) Hints() []string {
+	if m.phase == phaseWorking {
+		return nil
+	}
+	// esc leads where it leaves the mode: layout.FitKeyBar never drops the
+	// first hint, and the way out must not be the one a narrow bar loses.
 	switch m.mode {
 	case modeCompose:
-		return theme.Dim().Render(layout.Clip(i18n.T("footer.diff_comment"), m.width))
+		return []string{i18n.T("footer.diff_comment.cancel"), i18n.T("footer.diff_comment.send")}
 	case modeSubmit:
-		return theme.Dim().Render(layout.Clip(i18n.T("footer.submit"), m.width))
+		return []string{
+			i18n.T("footer.submit.cancel"),
+			i18n.T("footer.submit.event"),
+			i18n.T("footer.submit.send"),
+		}
 	case modeDiscard:
-		return theme.Dim().Render(layout.Clip(i18n.T("footer.discard"), m.width))
-	default:
-		return theme.Dim().Render(layout.FitKeyBar(diffHints(), m.width))
+		return []string{i18n.T("footer.discard.yes"), i18n.T("footer.discard.no")}
+	case modeView:
 	}
+	return diffHints()
 }
 
 // diffHints is the diff view's key bar, most important hint first. esc is

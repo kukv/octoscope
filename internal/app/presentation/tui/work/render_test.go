@@ -2,6 +2,7 @@ package work
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -780,5 +781,27 @@ func TestNoUnresolvedIDsInTheWorkView(t *testing.T) {
 		loading, _ := empty.Refresh()
 		t.Cleanup(loading.Cancel)
 		i18n.AssertNoUnresolvedIDs(t, loading.View())
+	}
+}
+
+func TestWorkHintsListEveryKey(t *testing.T) {
+	i18n.SetLanguage(language.English)
+	want := []string{"h/l:column", "j/k:move", "enter:detail", "r:refresh", "d:diff", "s:checks", "q:quit"}
+	if got := loaded().Hints(); !slices.Equal(got, want) {
+		t.Errorf("Hints() = %q, want %q", got, want)
+	}
+}
+
+func TestWorkKeyBarKeepsHelpAt60(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+
+	m, _ := loaded().Update(tea.WindowSizeMsg{Width: 60, Height: 40})
+	lines := strings.Split(m.View(), "\n")
+	last := lines[len(lines)-1]
+	for _, want := range []string{"h/l:列", "?:ヘルプ"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("last line %q is missing %q", last, want)
+		}
 	}
 }

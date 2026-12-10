@@ -149,19 +149,33 @@ func (m Model) countBadge() string {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(m.footerHints(), m.width))
+	return theme.Dim().Render(layout.FitKeyBar(m.Hints(), m.keyBarHelp(), m.width))
 }
 
-// footerHints is the key bar for whichever pane has the focus, most
+// keyBarHelp is the help hint, left off while the view takes text: ? would
+// type rather than open help.
+func (m Model) keyBarHelp() string {
+	if m.Capturing() {
+		return ""
+	}
+	return i18n.T("footer.help")
+}
+
+// Hints is the key bar for whichever pane has the focus, most
 // important first. h/l cross between them, so each side names the other.
 //
 // While a field or the raw editor is open, every other key types into it
 // (.claude/rules/tui.md: mode, not a bool, decides what is drawn), so the
 // bar names only the way out and the way to confirm. esc leads because
 // FitKeyBar never drops the first hint: it is the only way out.
-func (m Model) footerHints() []string {
+func (m Model) Hints() []string {
 	if m.mode == modePicker {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply"), i18n.T("footer.search.remove")}
+		return []string{
+			i18n.T("footer.search.cancel"),
+			i18n.T("footer.search.apply"),
+			i18n.T("footer.search.remove"),
+			i18n.T("footer.search.move"),
+		}
 	}
 	if m.Capturing() {
 		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}

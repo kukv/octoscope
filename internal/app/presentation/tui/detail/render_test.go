@@ -142,20 +142,40 @@ func TestTheFooterNeverDropsEsc(t *testing.T) {
 	}
 }
 
-// The widest footer is an open pull request's, and ja is its widest
-// language. At 80 columns it used to drop x and r to make room for m, leaving
-// closing the item and fetching it again with no hint at all.
-func TestTheFooterKeepsCloseAndRefreshInJapaneseAt80(t *testing.T) {
+// The widest key bar is an open pull request's, and at ja/80 it has no room
+// for x and r beside ?:help. Dropped from the bar, they must still be in the
+// help, or closing the item and fetching it again have no hint at all.
+func TestTheHelpKeepsCloseAndRefreshInJapaneseAt80(t *testing.T) {
 	i18n.SetLanguage(language.Japanese)
 	t.Cleanup(func() { i18n.SetLanguage(language.English) })
 
-	lines := strings.Split(renderEveryScreenSized(t, 80)["detail"], "\n")
-	footer := lines[len(lines)-1]
+	f := &fakeSource{pr: domain.Item{
+		Ref:    domain.ItemRef{Kind: domain.ItemPR, Number: 1},
+		State:  domain.StateOpen,
+		Change: &domain.Change{},
+	}}
+	m, _ := loaded(f, prRef()).Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	hints := strings.Join(m.Hints(), "\n")
 	for _, want := range []string{
 		i18n.T("footer.detail.merge"),
 		i18n.T("footer.close"),
 		i18n.T("footer.detail.refresh"),
 	} {
+		if !strings.Contains(hints, want) {
+			t.Errorf("the help lost %q at ja/80: %q", want, m.Hints())
+		}
+	}
+}
+
+// TestDetailKeyBarKeepsHelpAtJa80: the widest bar must still name its way
+// out and the way to every key it had no room for.
+func TestDetailKeyBarKeepsHelpAtJa80(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+
+	lines := strings.Split(renderEveryScreenSized(t, 80)["detail"], "\n")
+	footer := ansi.Strip(lines[len(lines)-1])
+	for _, want := range []string{i18n.T("footer.detail.esc"), i18n.T("footer.help")} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("the footer dropped %q at ja/80: %q", want, footer)
 		}

@@ -62,12 +62,23 @@ func PadLines(lines []string, n int) []string {
 // fits — clipped, if even it does not fit, rather than left to overrun width.
 // A width of zero or less means no width is known yet, and every hint is
 // joined unclipped.
-func FitKeyBar(hints []string, width int) string {
+//
+// A non-empty help is placed last and is never dropped either: the hints
+// between hints[0] and help go first, from the tail. When hints[0] and help
+// together do not fit, only hints[0] is kept (clipped if need be).
+func FitKeyBar(hints []string, help string, width int) string {
+	join := func(n int) string {
+		parts := append([]string(nil), hints[:n]...)
+		if help != "" {
+			parts = append(parts, help)
+		}
+		return strings.Join(parts, "  ")
+	}
 	if width <= 0 {
-		return strings.Join(hints, "  ")
+		return join(len(hints))
 	}
 	for n := len(hints); n > 0; n-- {
-		joined := strings.Join(hints[:n], "  ")
+		joined := join(n)
 		if ansi.StringWidth(joined) <= width {
 			return joined
 		}

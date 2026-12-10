@@ -137,11 +137,53 @@ func (m Model) headerLines() []string {
 	return metaInlineLines(m.rows(), m.width)
 }
 
-// footer builds the detail view's key bar from hints, most important first,
-// dropping from the low-priority end when the terminal is too narrow for all
-// of them -- the same mechanism diff's render.go uses for its own key bar.
+// footer builds the key bar of the mode on screen from Hints, most important
+// first, dropping from the low-priority end when the terminal is too narrow
+// for all of them -- the same mechanism diff's render.go uses for its own key
+// bar. ?:help stays off while the view takes text: there ? is a character.
 func (m Model) footer() string {
-	return layout.FitKeyBar(m.footerHints(), m.width)
+	hints := m.Hints()
+	if len(hints) == 0 {
+		return "" // every key is ignored; layout.FitKeyBar needs a first hint
+	}
+	help := i18n.T("footer.help")
+	if m.Capturing() {
+		help = ""
+	}
+	return layout.FitKeyBar(hints, help, m.width)
+}
+
+// Hints lists the keys that act in the mode on screen, most important first,
+// and none while every key is ignored.
+func (m Model) Hints() []string {
+	if m.phase == phaseWorking || (m.mode != modeView && m.phase == phaseLoading) {
+		return nil
+	}
+	// esc leads in every mode it leaves: layout.FitKeyBar never drops the
+	// first hint, and the way out must not be the one a narrow bar loses.
+	switch m.mode {
+	case modeCompose:
+		return []string{i18n.T("footer.compose.cancel"), i18n.T("footer.compose.send")}
+	case modeConfirm:
+		return []string{i18n.T("footer.confirm.yes"), i18n.T("footer.confirm.no")}
+	case modePick:
+		return []string{
+			i18n.T("footer.picker.cancel"),
+			i18n.T("footer.picker.toggle"),
+			i18n.T("footer.picker.apply"),
+			i18n.T("footer.picker.move"),
+		}
+	case modeSubmit:
+		return []string{
+			i18n.T("footer.submit.cancel"),
+			i18n.T("footer.submit.event"),
+			i18n.T("footer.submit.send"),
+		}
+	case modeMerge:
+		return m.merge.Hints()
+	case modeView:
+	}
+	return m.footerHints()
 }
 
 // footerHints lists the detail view's hints, most important first. esc is
@@ -184,7 +226,7 @@ func (m Model) submitView() string {
 	if m.errText != "" {
 		body += wrapErr(m.errText, m.width) + "\n"
 	}
-	return body + layout.ClipLines(theme.Dim().Render(i18n.T("footer.submit")), m.width)
+	return body + layout.ClipLines(theme.Dim().Render(m.footer()), m.width)
 }
 
 // mergeView draws the merge popup with a failed merge's error underneath it.
@@ -214,7 +256,7 @@ func (m Model) pickerView() string {
 	if m.phase == phaseWorking {
 		return body + "\n" + layout.ClipLines(m.spin.View()+" "+i18n.T("picker.applying"), m.width) + "\n"
 	}
-	return body + "\n" + layout.ClipLines(theme.Dim().Render(i18n.T("footer.picker")), m.width)
+	return body + "\n" + layout.ClipLines(theme.Dim().Render(m.footer()), m.width)
 }
 
 // stateFooterKey returns the state-aware footer hint (with trailing spaces),
@@ -250,7 +292,7 @@ func (m Model) confirmView() string {
 	if m.phase == phaseWorking {
 		b.WriteString(m.spin.View() + " " + i18n.T("confirm.working") + "\n")
 	} else {
-		b.WriteString(theme.Dim().Render(i18n.T("confirm.yes_no")))
+		b.WriteString("\n\n" + theme.Dim().Render(m.footer()))
 	}
 	return layout.ClipLines(b.String(), m.width)
 }
@@ -266,7 +308,7 @@ func (m Model) composeView() string {
 	if m.phase == phaseWorking {
 		b.WriteString(layout.ClipLines(m.spin.View()+" "+i18n.T("compose.posting"), m.width) + "\n")
 	} else {
-		b.WriteString(layout.ClipLines(theme.Dim().Render(i18n.T("footer.compose")), m.width))
+		b.WriteString(layout.ClipLines(theme.Dim().Render(m.footer()), m.width))
 	}
 	return b.String()
 }

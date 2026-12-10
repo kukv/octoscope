@@ -3,4 +3,4 @@
 ▸ [ ] [38;2;255;255;255;48;2;215;58;74m bug [m
   [x] enhancement
 
-[38;2;139;148;158mspace:toggle  enter:apply  esc:cancel[m
+[38;2;139;148;158mesc:cancel  space:toggle  enter:apply  j/k:move  ?:help[m

@@ -3,8 +3,11 @@ package merge
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/language"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -655,5 +658,63 @@ func TestAutoMergeIsNotOfferedOnAConflict(t *testing.T) {
 	}
 	if want := i18n.T("merge.auto_unavailable_block"); !strings.Contains(view, want) {
 		t.Errorf("the popup does not say %q:\n%s", want, view)
+	}
+}
+
+func TestMergeKeyBarKeepsHelp(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+	m := sized(t, &fakeSource{ctx: mergeable()}, 80)
+	bar := ansi.Strip(m.keyBar())
+	for _, want := range []string{i18n.T("merge.key_cancel"), i18n.T("footer.help")} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the key bar dropped %q at ja/80: %q", want, bar)
+		}
+	}
+}
+
+func TestMergeHintsEmptyWhileSending(t *testing.T) {
+	t.Parallel()
+
+	m := loaded(t, &fakeSource{ctx: mergeable()})
+	m, _ = enter(m)
+	if !m.sending {
+		t.Fatal("setup: enter did not start sending")
+	}
+	if hints := m.Hints(); len(hints) != 0 {
+		t.Errorf("Hints() = %q while sending, want none", hints)
+	}
+}
+
+// TestJKIsOfferedOnlyWhereThereIsAMethodToChoose: j/k moves between the
+// methods the repository allows, and a key nothing on screen answers to
+// would teach a key that does nothing. With one method there is nothing to
+// move to, and a queued merge is left with enter whatever is chosen.
+func TestJKIsOfferedOnlyWhereThereIsAMethodToChoose(t *testing.T) {
+	t.Parallel()
+
+	one := mergeable()
+	one.Methods = one.Methods[:1]
+	queued := autoMergeable()
+	queued.AutoMergeEnabled = true
+
+	for name, tc := range map[string]struct {
+		ctx  domain.MergeContext
+		want bool
+	}{
+		"three methods":     {mergeable(), true},
+		"one method":        {one, false},
+		"auto-merge queued": {queued, false},
+	} {
+		m := loaded(t, &fakeSource{ctx: tc.ctx})
+		if got := slices.Contains(m.Hints(), i18n.T("merge.key_method")); got != tc.want {
+			t.Errorf("%s: Hints() = %q, j/k offered = %v, want %v", name, m.Hints(), got, tc.want)
+		}
+	}
+
+	loading := loaded(t, &fakeSource{ctx: mergeable()})
+	loading, _ = press(loading, "r")
+	if slices.Contains(loading.Hints(), i18n.T("merge.key_method")) {
+		t.Errorf("j/k offered while fetching, when it is ignored: %q", loading.Hints())
 	}
 }
