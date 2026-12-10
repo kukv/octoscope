@@ -14,8 +14,8 @@ import (
 func (m Model) View() tea.View {
 	var content string
 	switch top, ok := m.top(); {
-	case m.help != nil:
-		content = helpView(m.help, m.width, m.height)
+	case m.helpOpen:
+		content = helpView(m.activeHints(), m.width, m.height)
 	case m.errText != "":
 		content = m.errorView()
 	case ok && top == overlayDiff:

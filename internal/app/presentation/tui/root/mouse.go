@@ -18,7 +18,7 @@ const tabGap = "  "
 // the repository list's cursor as well.
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// A click under the help would move a selection the user cannot see.
-	if m.help != nil || m.errText != "" {
+	if m.helpOpen || m.errText != "" {
 		return m, nil
 	}
 	// A view on top of the stack is drawn from the top of the screen, so its

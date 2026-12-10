@@ -206,3 +206,89 @@ func TestHelpViewColumns(t *testing.T) {
 		}
 	}
 }
+
+// TestHelpFollowsTheViewUnderIt lists the keys the screen offers now, not the
+// ones it offered when ? was pressed: a detail view knows it can merge only
+// once its item has loaded, and a help left open across that load must not
+// keep hiding the key.
+func TestHelpFollowsTheViewUnderIt(t *testing.T) {
+	m := scenarioModel(t, &scenarioSource{pr: scenarioPR()})
+	m = run(t, m, "2")
+	// enter asks the root to open the detail view; the root's answer is the
+	// fetch, which is held back so the help opens over an item not loaded yet.
+	m, open := pressCmd(m, "enter")
+	next, load := m.Update(open())
+	m = run(t, next.(Model), "?")
+
+	merge := i18n.T("footer.detail.merge")
+	got := content(m)
+	if !strings.Contains(got, i18n.T("help.title")) || !strings.Contains(got, i18n.T("footer.detail.esc")) ||
+		strings.Contains(got, merge) {
+		t.Fatalf("precondition: want the help open over a detail view that cannot merge yet:\n%s", got)
+	}
+
+	m = resolve(t, m, load)
+	got = content(m)
+	if !strings.Contains(got, i18n.T("help.title")) {
+		t.Fatalf("the load closed the help:\n%s", got)
+	}
+	if !strings.Contains(got, merge) {
+		t.Errorf("the help does not list %q once the item has loaded:\n%s", merge, got)
+	}
+}
+
+// TestHelpWithNoKeysStillDraws keeps the frame up when the view under the
+// help stops taking keys while it is open: the heading still says how to
+// close it, and an empty list must not bring the screen down.
+func TestHelpWithNoKeysStillDraws(t *testing.T) {
+	got := ansi.Strip(helpView(nil, 80, 24))
+	if !strings.Contains(got, i18n.T("help.title")) || !strings.Contains(got, i18n.T("help.close")) {
+		t.Errorf("helpView(nil) = %q, want the heading and how to close", got)
+	}
+
+	f := &scenarioSource{pr: scenarioPR(), labels: []domain.Label{{Name: "bug"}}}
+	m := scenarioModel(t, f)
+	m = run(t, m, "2", "enter", "l", "space", "?")
+	if !strings.Contains(content(m), i18n.T("help.title")) {
+		t.Fatalf("precondition: the help is not open over the picker:\n%s", content(m))
+	}
+	// Applying the picker leaves the detail view ignoring every key. The
+	// apply is not run: its answer would give the keys back.
+	m.detail, _ = m.detail.Update(key("enter"))
+	if hints := m.activeHints(); len(hints) != 0 {
+		t.Fatalf("precondition: the detail view still offers %q", hints)
+	}
+	if got := content(m); !strings.Contains(got, i18n.T("help.close")) {
+		t.Errorf("the help lost its heading with no keys to list:\n%s", got)
+	}
+}
+
+// TestHelpKeepsTheRootKeys holds q and the tab keys back while the help is
+// open: only ? and esc close it, and only ctrl+c quits. A q that quit or a 1
+// that switched tabs behind the help would act on a screen the user cannot see.
+func TestHelpKeepsTheRootKeys(t *testing.T) {
+	m := scenarioModel(t, &scenarioSource{pr: scenarioPR()})
+	m = run(t, m, "3", "?")
+	if m.tab != tabSearch {
+		t.Fatalf("precondition: tab = %v, want Search", m.tab)
+	}
+
+	for _, k := range []string{"q", "1", "2"} {
+		next, cmd := pressCmd(m, k)
+		if isQuit(cmd) {
+			t.Errorf("%s quit through the help", k)
+		}
+		m = resolve(t, next, cmd)
+		if m.tab != tabSearch {
+			t.Errorf("%s switched the tab through the help: tab = %v", k, m.tab)
+		}
+		if !strings.Contains(content(m), i18n.T("help.title")) {
+			t.Fatalf("%s closed the help:\n%s", k, content(m))
+		}
+	}
+
+	m = run(t, m, "?")
+	if got := content(m); strings.Contains(got, i18n.T("help.title")) {
+		t.Errorf("? did not close the help:\n%s", got)
+	}
+}
