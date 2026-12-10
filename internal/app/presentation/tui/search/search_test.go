@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/kukv/octoscope/internal/app/domain"
@@ -956,5 +958,24 @@ func TestClearingTheRepoHidesItsStaleCandidates(t *testing.T) {
 	m = onFilter(t, m, FilterLabel)
 	if strings.Contains(m.View(), "bug") {
 		t.Errorf("a stale chip from the since-cleared repo: is still shown:\n%s", m.View())
+	}
+}
+
+func TestSearchFieldHasNoHelp(t *testing.T) {
+	m := newTestModel(t, &fakeStore{})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	help := i18n.T("footer.help")
+	if bar := ansi.Strip(m.keyBar()); !strings.Contains(bar, help) {
+		t.Errorf("browsing: the key bar dropped %q: %q", help, bar)
+	}
+
+	m, _ = press(m, "j") // type -> state
+	m, _ = press(m, "j") // state -> org
+	m, _ = press(m, "enter")
+	if m.mode != modeField {
+		t.Fatalf("setup: mode = %v, want modeField", m.mode)
+	}
+	if bar := ansi.Strip(m.keyBar()); strings.Contains(bar, help) {
+		t.Errorf("typing in the field: the key bar offers %q: %q", help, bar)
 	}
 }

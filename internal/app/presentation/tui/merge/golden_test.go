@@ -205,7 +205,7 @@ func TestTheKeyBarNeverDropsTheWayOut(t *testing.T) {
 			t.Cleanup(func() { i18n.SetLanguage(language.English) })
 			for _, state := range goldenStates {
 				m := state.build(t, w)
-				if len(m.hints()) == 0 {
+				if len(m.Hints()) == 0 {
 					continue // a state that offers no key at all draws no bar
 				}
 				view := ansi.Strip(m.View())

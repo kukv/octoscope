@@ -32,7 +32,7 @@ func (m Model) View() string {
 	}
 	if m.mode == modeAdd {
 		return m.dlg.View() + "\n" +
-			theme.Dim().Render(layout.FitKeyBar(addDialogHints(), "", m.width))
+			theme.Dim().Render(layout.FitKeyBar(m.Hints(), "", m.width))
 	}
 	lines := append(m.header(), m.tableLines()...)
 	if m.sidebarCols() > 0 {
@@ -145,14 +145,23 @@ func (m Model) shownNotice() notice {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(m.footerHints(), "", m.width))
+	return theme.Dim().Render(layout.FitKeyBar(m.Hints(), i18n.T("footer.help"), m.width))
 }
 
-// footerHints is the list's key bar, most important first: FitKeyBar drops
-// from the end when the terminal is too narrow for all of them. quit comes
-// before the item-specific shortcuts: it is how the user leaves octoscope,
-// and losing it at a narrow width would leave no visible way out.
-func (m Model) footerHints() []string {
+// Hints is the key bar's keys for the current mode, most important first:
+// FitKeyBar drops from the end when the terminal is too narrow for all of
+// them. quit comes before the item-specific shortcuts: it is how the user
+// leaves octoscope, and losing it at a narrow width would leave no visible
+// way out. The add dialog's esc leads for the same reason: it is the only
+// way out of the popup.
+func (m Model) Hints() []string {
+	if m.mode == modeAdd {
+		return []string{
+			i18n.T("footer.dialog.close"),
+			i18n.T("footer.dialog.add"),
+			i18n.T("footer.dialog.candidates"),
+		}
+	}
 	hints := []string{
 		i18n.T("footer.list.move"),
 		i18n.T("footer.list.open"),
@@ -165,23 +174,12 @@ func (m Model) footerHints() []string {
 		i18n.T("footer.list.quit"),
 		i18n.T("footer.list.refresh"),
 		i18n.T("footer.list.add"),
-		i18n.T("footer.list.remove"),
 		i18n.T("footer.list.seed"),
+		i18n.T("footer.list.remove"),
 		i18n.T("footer.list.diff"),
 		i18n.T("footer.list.checks"),
 		i18n.T("footer.list.web"),
 	)
-}
-
-// addDialogHints is the dialog's key bar, most important first. esc leads
-// because FitKeyBar never drops the first hint: it is the only way out of
-// the popup.
-func addDialogHints() []string {
-	return []string{
-		i18n.T("footer.dialog.close"),
-		i18n.T("footer.dialog.add"),
-		i18n.T("footer.dialog.candidates"),
-	}
 }
 
 // header is the repository and the sub-tab row, with the count of each tab

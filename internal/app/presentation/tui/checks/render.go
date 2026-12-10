@@ -52,13 +52,13 @@ func (m Model) View() string {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(checksHints(), "", m.width))
+	return theme.Dim().Render(layout.FitKeyBar(m.Hints(), i18n.T("footer.help"), m.width))
 }
 
-// checksHints is the checks view's key bar, most important hint first. esc
-// is first because layout.FitKeyBar never drops it: it is the only way out
-// of the view.
-func checksHints() []string {
+// Hints is the checks view's key bar, most important hint first. esc is
+// first because layout.FitKeyBar never drops it: it is the only way out of
+// the view.
+func (m Model) Hints() []string {
 	return []string{
 		i18n.T("footer.checks.esc"),
 		i18n.T("footer.checks.move"),

@@ -1454,3 +1454,28 @@ func renderEveryScreen() map[string]string {
 		"counts_failed": counts.View(),
 	}
 }
+
+// ?:help is the key bar's last hint; at ja/80 it must survive the drop that
+// takes the item-specific keys off the end.
+func TestRepoKeyBarKeepsHelp(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+	view := ansi.Strip(sidebarModel(&fakeSource{prs: samplePRs()}, 80).View())
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	if last := lines[len(lines)-1]; !strings.Contains(last, i18n.T("footer.help")) {
+		t.Errorf("the last line dropped %q at ja/80: %q", i18n.T("footer.help"), last)
+	}
+}
+
+// The dialog takes every key as text, so ? would type rather than open help.
+func TestRepoAddDialogHasNoHelp(t *testing.T) {
+	m := sized(New(&fakeSource{}, Options{Repositories: []string{"kukv/octoscope"}}), 120)
+	m, _ = m.Update(key("a"))
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, i18n.T("dialog.add_repo_hint")) {
+		t.Fatalf("setup: the dialog is not open:\n%s", view)
+	}
+	if strings.Contains(view, i18n.T("footer.help")) {
+		t.Errorf("the dialog's key bar offers help while typing:\n%s", view)
+	}
+}
