@@ -75,3 +75,57 @@ func TestFitKeyBarWithNoWidthYetJoinsEverything(t *testing.T) {
 		t.Errorf("FitKeyBar(hints, 0) = %q, want %q", got, want)
 	}
 }
+
+func TestFitKeyBarKeepsHelpLast(t *testing.T) {
+	hints := []string{"esc:back", "j/k:move", "c:comment", "v:review"}
+	cases := []struct {
+		name  string
+		width int
+		want  string
+	}{
+		{"all fit", 80, "esc:back  j/k:move  c:comment  v:review  ?:help"},
+		{"middle dropped from the tail", 30, "esc:back  j/k:move  ?:help"},
+		{"only first and help", 18, "esc:back  ?:help"},
+		{"first alone when both do not fit", 10, "esc:back"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := layout.FitKeyBar(hints, "?:help", c.width)
+			if got != c.want {
+				t.Errorf("FitKeyBar at %d = %q, want %q", c.width, got, c.want)
+			}
+			if w := ansi.StringWidth(got); w > c.width {
+				t.Errorf("FitKeyBar at %d is %d columns wide", c.width, w)
+			}
+		})
+	}
+}
+
+// Counting runes instead of display columns would keep hints that overrun
+// the width in Japanese.
+func TestFitKeyBarKeepsHelpLastInWideCharacters(t *testing.T) {
+	hints := []string{"esc:戻る", "j/k:移動", "c:コメント"}
+	cases := []struct {
+		width int
+		want  string
+	}{
+		{28, "esc:戻る  j/k:移動  ?:ヘルプ"},
+		{18, "esc:戻る  ?:ヘルプ"},
+	}
+	for _, c := range cases {
+		got := layout.FitKeyBar(hints, "?:ヘルプ", c.width)
+		if got != c.want {
+			t.Errorf("FitKeyBar at %d = %q, want %q", c.width, got, c.want)
+		}
+		if w := ansi.StringWidth(got); w > c.width {
+			t.Errorf("FitKeyBar at %d is %d columns wide", c.width, w)
+		}
+	}
+}
+
+func TestFitKeyBarWithHelpAndNoWidthJoinsEverything(t *testing.T) {
+	got := layout.FitKeyBar([]string{"a", "b"}, "?:help", 0)
+	if want := "a  b  ?:help"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
