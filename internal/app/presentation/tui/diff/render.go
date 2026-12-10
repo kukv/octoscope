@@ -89,7 +89,7 @@ func (m Model) keyBar() string {
 	case modeDiscard:
 		return theme.Dim().Render(layout.Clip(i18n.T("footer.discard"), m.width))
 	default:
-		return theme.Dim().Render(layout.FitKeyBar(diffHints(), m.width))
+		return theme.Dim().Render(layout.FitKeyBar(diffHints(), "", m.width))
 	}
 }
 

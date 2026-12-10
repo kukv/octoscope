@@ -32,7 +32,7 @@ func (m Model) View() string {
 	}
 	if m.mode == modeAdd {
 		return m.dlg.View() + "\n" +
-			theme.Dim().Render(layout.FitKeyBar(addDialogHints(), m.width))
+			theme.Dim().Render(layout.FitKeyBar(addDialogHints(), "", m.width))
 	}
 	lines := append(m.header(), m.tableLines()...)
 	if m.sidebarCols() > 0 {
@@ -145,7 +145,7 @@ func (m Model) shownNotice() notice {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(m.footerHints(), m.width))
+	return theme.Dim().Render(layout.FitKeyBar(m.footerHints(), "", m.width))
 }
 
 // footerHints is the list's key bar, most important first: FitKeyBar drops

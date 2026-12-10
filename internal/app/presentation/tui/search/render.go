@@ -149,7 +149,7 @@ func (m Model) countBadge() string {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(m.footerHints(), m.width))
+	return theme.Dim().Render(layout.FitKeyBar(m.footerHints(), "", m.width))
 }
 
 // footerHints is the key bar for whichever pane has the focus, most

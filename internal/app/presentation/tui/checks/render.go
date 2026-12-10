@@ -52,7 +52,7 @@ func (m Model) View() string {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.FitKeyBar(checksHints(), m.width))
+	return theme.Dim().Render(layout.FitKeyBar(checksHints(), "", m.width))
 }
 
 // checksHints is the checks view's key bar, most important hint first. esc

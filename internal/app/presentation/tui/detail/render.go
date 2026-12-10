@@ -141,7 +141,7 @@ func (m Model) headerLines() []string {
 // dropping from the low-priority end when the terminal is too narrow for all
 // of them -- the same mechanism diff's render.go uses for its own key bar.
 func (m Model) footer() string {
-	return layout.FitKeyBar(m.footerHints(), m.width)
+	return layout.FitKeyBar(m.footerHints(), "", m.width)
 }
 
 // footerHints lists the detail view's hints, most important first. esc is

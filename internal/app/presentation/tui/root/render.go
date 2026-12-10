@@ -127,7 +127,7 @@ func (m Model) summary() string {
 func (m Model) errorView() string {
 	return theme.Error().Bold(true).Render(i18n.T("app.error_title")) + "\n\n" +
 		wrap(m.errText, m.width) + "\n\n" +
-		theme.Dim().Render(layout.FitKeyBar(m.errorHints(), m.width))
+		theme.Dim().Render(layout.FitKeyBar(m.errorHints(), "", m.width))
 }
 
 // errorHints is the error screen's key bar, most important hint first. esc

@@ -151,7 +151,7 @@ func (m Model) keyBar() string {
 	if len(hints) == 0 {
 		return ""
 	}
-	return theme.Dim().Render(layout.FitKeyBar(hints, m.boxWidth()-4))
+	return theme.Dim().Render(layout.FitKeyBar(hints, "", m.boxWidth()-4))
 }
 
 // hints names only the keys that act in the state the popup is in. A bar
