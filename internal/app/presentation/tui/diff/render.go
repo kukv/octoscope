@@ -85,7 +85,12 @@ func (m Model) keyBar() string {
 	case modeCompose:
 		return theme.Dim().Render(layout.Clip(i18n.T("footer.diff_comment"), m.width))
 	case modeSubmit:
-		return theme.Dim().Render(layout.Clip(i18n.T("footer.submit"), m.width))
+		submit := strings.Join([]string{
+			i18n.T("footer.submit.event"),
+			i18n.T("footer.submit.send"),
+			i18n.T("footer.submit.cancel"),
+		}, "  ")
+		return theme.Dim().Render(layout.Clip(submit, m.width))
 	case modeDiscard:
 		return theme.Dim().Render(layout.Clip(i18n.T("footer.discard"), m.width))
 	default:

@@ -368,9 +368,22 @@ footer:
     candidates:
       other: "tab:suggestions"
   picker:
-    other: "space:toggle  enter:apply  esc:cancel"
+    toggle:
+      other: "space:toggle"
+    apply:
+      other: "enter:apply"
+    cancel:
+      other: "esc:cancel"
   compose:
-    other: "ctrl+s:send  esc:cancel"
+    send:
+      other: "ctrl+s:send"
+    cancel:
+      other: "esc:cancel"
+  confirm:
+    "yes":
+      other: "y:yes"
+    "no":
+      other: "n:no"
   error:
     esc:
       other: "esc:back"
@@ -423,7 +436,12 @@ footer:
     assign:
       other: "a:assign"
   submit:
-    other: "tab:event  ctrl+s:submit  esc:cancel"
+    event:
+      other: "tab:event"
+    send:
+      other: "ctrl+s:submit"
+    cancel:
+      other: "esc:cancel"
   discard:
     other: "y:discard  n:keep"
   # diff's key bar is built from these, most important first, and dropped

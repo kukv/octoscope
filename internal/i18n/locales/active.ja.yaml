@@ -357,9 +357,22 @@ footer:
     candidates:
       other: "tab:候補へ"
   picker:
-    other: "space:選択  enter:適用  esc:中止"
+    toggle:
+      other: "space:選択"
+    apply:
+      other: "enter:適用"
+    cancel:
+      other: "esc:中止"
   compose:
-    other: "ctrl+s:送信  esc:中止"
+    send:
+      other: "ctrl+s:送信"
+    cancel:
+      other: "esc:中止"
+  confirm:
+    "yes":
+      other: "y:はい"
+    "no":
+      other: "n:いいえ"
   error:
     esc:
       other: "esc:戻る"
@@ -411,7 +424,12 @@ footer:
     assign:
       other: "a:担当"
   submit:
-    other: "tab:種別  ctrl+s:提出  esc:取消"
+    event:
+      other: "tab:種別"
+    send:
+      other: "ctrl+s:提出"
+    cancel:
+      other: "esc:取消"
   discard:
     other: "y:破棄  n:やめる"
   # diff のキーバーはこの並びから組み立てる。重要なものから先に並べ、

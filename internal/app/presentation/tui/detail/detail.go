@@ -285,6 +285,10 @@ func (m Model) SetViewer(login string) Model {
 // package's fields.
 func (m Model) ViewerForTest() string { return m.viewer }
 
+// Capturing says the view is taking text, so every key, ? included, belongs
+// to it rather than to the root.
+func (m Model) Capturing() bool { return m.mode == modeCompose || m.mode == modeSubmit }
+
 // newBody is the scrolling body pane. The wheel has to be turned on for the
 // viewport to act on it; the root model is what asks the terminal to report
 // mouse events at all.
