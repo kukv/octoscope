@@ -54,7 +54,7 @@ func goldenItems() []domain.WorkItem {
 func goldenModel(t *testing.T, width int, items []domain.WorkItem) Model {
 	t.Helper()
 	m := New(&fakeSource{items: items})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m, _ = m.Update(windowSize(width))
 	m.fetchedAt = goldenFetchedAt
 	return m
@@ -111,7 +111,7 @@ func TestGolden(t *testing.T) {
 				// otherwise send j/k to the result pane instead of the
 				// filter pane (the same fold-away this tab always has).
 				candidates := New(&fakeSource{items: goldenItems(), labels: goldenLabels()})
-				candidates = resolve(t, candidates, candidates.Init())
+				candidates = open(t, candidates)
 				candidates = withRepo(t, candidates)
 				candidates = resolveCandidates(t, candidates, FilterLabel)
 				candidates, _ = candidates.Update(windowSize(w))

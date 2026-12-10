@@ -343,10 +343,15 @@ func (m Model) repoResolved(msg repoResolvedMsg) (tea.Model, tea.Cmd) {
 // selectTab is the user choosing a tab. It spends wantRepos: a tab picked
 // while the lookup is still out is where the user wants to be, and its
 // answer must not take them off it.
-func (m Model) selectTab(t tabID) Model {
+func (m Model) selectTab(t tabID) (Model, tea.Cmd) {
 	m.tab = t
 	m.wantRepos = false
-	return m
+	if t == tabSearch {
+		var cmd tea.Cmd
+		m.search, cmd = m.search.Open()
+		return m, cmd
+	}
+	return m, nil
 }
 
 // The detail view keeps requests in flight after the user leaves it.
@@ -492,7 +497,12 @@ func (m Model) resize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 		m.started = true
 		var fetch tea.Cmd
 		m.work, fetch = m.work.Refresh()
-		cmds = append(cmds, fetch, m.repo.Init(), m.search.Init())
+		cmds = append(cmds, fetch, m.repo.Init())
+		if m.tab == tabSearch {
+			var searchCmd tea.Cmd
+			m.search, searchCmd = m.search.Open()
+			cmds = append(cmds, searchCmd)
+		}
 		cmds = append(cmds, resolveViewer(m.src))
 		if m.opts.Repo == "" {
 			cmds = append(cmds, resolveRepo(m.src))
@@ -682,11 +692,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "q":
 		return m, m.quit()
 	case "1":
-		return m.selectTab(tabWork), nil
+		return m.selectTab(tabWork)
 	case "2":
-		return m.selectTab(tabRepos), nil
+		return m.selectTab(tabRepos)
 	case "3":
-		return m.selectTab(tabSearch), nil
+		return m.selectTab(tabSearch)
 	}
 
 	switch m.tab {

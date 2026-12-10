@@ -176,14 +176,25 @@ func (m Model) query() string {
 	return m.filters.Query()
 }
 
-func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.spin.Tick, runSearch(m.src, m.query(), m.gen))
+// Open runs the first search, the first time the tab comes on screen. Nothing
+// searches before that: a search spans all of GitHub, and a tab nobody has
+// looked at has no use for the answer. Opening it again does nothing.
+func (m Model) Open() (Model, tea.Cmd) {
+	if m.gen != 0 {
+		return m, nil
+	}
+	m, cmd := m.startSearch()
+	return m, tea.Batch(m.spin.Tick, cmd)
 }
 
 // Refresh re-runs the current search. The parent calls it after an event
 // elsewhere changes what the results show — a submitted review or a merge,
-// say — the same way pressing r does.
+// say — the same way pressing r does. A tab that has never searched has
+// nothing out of date to refresh.
 func (m Model) Refresh() (Model, tea.Cmd) {
+	if m.gen == 0 {
+		return m, nil
+	}
 	return m.startSearch()
 }
 
