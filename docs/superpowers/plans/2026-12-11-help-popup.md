@@ -4,9 +4,9 @@
 
 **Goal:** `?` のヘルプを全画面ではなく、今の画面の中央に重ねる枠つきの箱で出す。
 
-**Architecture:** root の `View` は今までどおり下の画面（エラー画面・overlay・タブ）を組み立て、`helpOpen` のときだけ、その上に `helpPopup` の箱を lipgloss v2 の合成で重ねる。開閉・キーの扱い・一覧の中身（`activeHints()`）は変えない。
+**Architecture:** root の `View` は今までどおり下の画面（エラー画面・overlay・タブ）を組み立て、`helpOpen` のときだけ、その上に `helpPopup` の箱を、箱が掛かる行への差し込み（`ansi.Truncate` / `ansi.TruncateLeft`）で重ねる。lipgloss v2 の `Canvas.Render` は全行の末尾の空白を削り、箱の周りの画面を変えてしまうため使わない。開閉・キーの扱い・一覧の中身（`activeHints()`）は変えない。
 
-**Tech Stack:** Go、`charm.land/lipgloss/v2`（`NewCompositor` / `NewLayer` / `NewCanvas`）、`internal/golden`
+**Tech Stack:** Go、`charm.land/lipgloss/v2`（枠）、`github.com/charmbracelet/x/ansi`（`Truncate` / `TruncateLeft`）、`internal/golden`
 
 **Spec:** `docs/superpowers/specs/2026-12-10-help-overlay-design.md` §3.3
 
@@ -30,14 +30,14 @@
 ### Task 1: ヘルプを中央の箱で重ねる
 
 **Files:**
-- Modify: `internal/app/presentation/tui/root/help.go`（`helpView` を `helpPopup` に置き換え、合成を足す）
+- Modify: `internal/app/presentation/tui/root/help.go`（`helpView` を `helpPopup` に置き換え、重ね描きを足す）
 - Modify: `internal/app/presentation/tui/root/render.go`（`View`）
 - Modify: `internal/app/presentation/tui/root/help_test.go`
 - Modify: `internal/app/presentation/tui/root/testdata/app_help_*.golden`
 
 **Interfaces:**
 - Produces:
-  - `func helpPopup(hints []string, maxWidth, maxHeight int) string` — 枠を含めた箱。幅は中身に合わせ、`maxWidth` を超えない（超える分は列を減らす。1 列でも超えるヒントは切る）。高さは `maxHeight` を超えない
+  - `func helpPopup(hints []string, maxWidth, maxHeight int) string` — 枠を含めた箱。列は最大 3。幅は中身に合わせ、`maxWidth` を超えない（超える分は列を減らす。1 列でも超えるヒントは切る）。高さは `maxHeight` を超えない
   - `func overlayCentre(base, box string, width, height int) string` — `base`（下の画面）の中央に `box` を重ねた文字列。`width <= 0` または `height <= 0` のときは `box` だけを返す
 - `View`: 今の `switch` から `helpOpen` の case を外して下の画面を `content` に作り、`helpOpen` なら `content = overlayCentre(content, helpPopup(m.activeHints(), max(m.width-4, minPopup), m.height), m.width, m.height)`。`minPopup` は見出しと閉じ方が並ぶ幅（`ansi.StringWidth(title)+2+ansi.StringWidth(close)` + 枠と padding の 4）で、`m.width` を超えない
 

@@ -236,6 +236,32 @@ func TestHelpPopupLeavesTheScreenAroundIt(t *testing.T) {
 	}
 }
 
+// TestHelpPopupHasAtMostThreeColumns keeps the box a box on a wide terminal:
+// with every key on one or two rows it reads as a strip across the screen.
+func TestHelpPopupHasAtMostThreeColumns(t *testing.T) {
+	m := helpScreen(t, language.English, 160, 40)
+	hints := m.work.Hints()
+	if len(hints) != 7 {
+		t.Fatalf("precondition: the board offers %d keys, want 7: %q", len(hints), hints)
+	}
+	before := strings.Split(content(m), "\n")
+	after := strings.Split(content(run(t, m, "?")), "\n")
+
+	row, _, _, height := findBox(t, before, after)
+	// The heading, a blank line and the frame take 4 of the box's rows.
+	rows := after[row+3 : row+height-1]
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows of keys, want 3:\n%s", len(rows), strings.Join(after[row:row+height], "\n"))
+	}
+	for i, r := range rows {
+		for j, h := range hints {
+			if want := j/3 == i; strings.Contains(r, h) != want {
+				t.Errorf("row %d = %q: has %q is %v, want %v", i, r, h, !want, want)
+			}
+		}
+	}
+}
+
 // TestHelpPopupIsCentred puts the box in the middle of the screen.
 func TestHelpPopupIsCentred(t *testing.T) {
 	m := helpScreen(t, language.Japanese, 120, 40)

@@ -17,6 +17,10 @@ const helpIndent = 2
 // helpGap is the columns between the widest key and the next column.
 const helpGap = 4
 
+// helpMaxColumns is the most columns of keys in the box. More would stretch
+// it into a strip across a wide terminal.
+const helpMaxColumns = 3
+
 // helpHeadingGap is the fewest columns between the heading and how to close.
 const helpHeadingGap = 2
 
@@ -76,9 +80,10 @@ func (m Model) activeCapturing() bool {
 
 // helpPopup draws hints in a framed box, in columns as wide as the widest of
 // them, left to right and then down, under a heading that says how to close
-// it. The box is as wide as what it holds; past maxWidth it drops columns, and
-// a hint too wide for even one column is cut. Rows past maxHeight are cut. A
-// limit of zero or less means there is none.
+// it. The box is as wide as what it holds, in at most helpMaxColumns columns;
+// past maxWidth it drops columns, and a hint too wide for even one column is
+// cut. Rows past maxHeight are cut. A limit of zero or less means there is
+// none.
 func helpPopup(hints []string, maxWidth, maxHeight int) string {
 	title := theme.Heading().Render(i18n.T("help.title"))
 	closeKeys := theme.Dim().Render(i18n.T("help.close"))
@@ -92,7 +97,7 @@ func helpPopup(hints []string, maxWidth, maxHeight int) string {
 		colWidth = max(colWidth, ansi.StringWidth(h))
 	}
 	colWidth += helpGap
-	cols := max(len(hints), 1)
+	cols := max(min(len(hints), helpMaxColumns), 1)
 	if inner > 0 {
 		cols = min(cols, max((inner-helpIndent+helpGap)/colWidth, 1))
 	}
