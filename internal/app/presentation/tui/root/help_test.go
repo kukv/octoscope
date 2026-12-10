@@ -2,9 +2,11 @@ package root
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/text/language"
 
@@ -171,9 +173,9 @@ func TestMouseIgnoredWhileHelpOpen(t *testing.T) {
 	}
 }
 
-// TestHelpViewColumns lays the keys out in as many columns as fit, counting
-// a Japanese character as two columns.
-func TestHelpViewColumns(t *testing.T) {
+// TestHelpPopupColumns lays the keys out in as many columns as fit the box,
+// counting a Japanese character as two columns.
+func TestHelpPopupColumns(t *testing.T) {
 	i18n.SetLanguage(language.Japanese)
 	t.Cleanup(func() { i18n.SetLanguage(language.English) })
 
@@ -185,26 +187,209 @@ func TestHelpViewColumns(t *testing.T) {
 		i18n.T("footer.work.diff"),
 		i18n.T("footer.work.checks"),
 	}
-	lines := strings.Split(ansi.Strip(helpView(hints, 40, 24)), "\n")
+	lines := strings.Split(ansi.Strip(helpPopup(hints, 40, 24)), "\n")
 
 	for _, line := range lines {
 		if w := ansi.StringWidth(line); w > 40 {
 			t.Errorf("line is %d columns wide, want at most 40: %q", w, line)
 		}
 	}
-	if len(lines) != 5 {
-		t.Fatalf("got %d lines, want a heading, a blank line and 3 rows of 2:\n%s", len(lines), strings.Join(lines, "\n"))
+	if len(lines) != 7 {
+		t.Fatalf("got %d lines, want a frame around a heading, a blank line and 3 rows of 2:\n%s", len(lines), strings.Join(lines, "\n"))
 	}
-	if !strings.Contains(lines[0], i18n.T("help.title")) || !strings.Contains(lines[0], i18n.T("help.close")) {
-		t.Errorf("the heading line = %q, want the title and how to close", lines[0])
+	if !strings.HasPrefix(lines[0], "╭") || !strings.HasPrefix(lines[6], "╰") {
+		t.Errorf("the box is not framed:\n%s", strings.Join(lines, "\n"))
 	}
-	for i, row := range lines[2:] {
+	if !strings.Contains(lines[1], i18n.T("help.title")) || !strings.Contains(lines[1], i18n.T("help.close")) {
+		t.Errorf("the heading line = %q, want the title and how to close", lines[1])
+	}
+	for i, row := range lines[3:6] {
 		for _, h := range hints[i*2 : i*2+2] {
 			if !strings.Contains(row, h) {
 				t.Errorf("row %d = %q, want %q in it", i, row, h)
 			}
 		}
 	}
+}
+
+// TestHelpPopupLeavesTheScreenAroundIt keeps the screen under the help where
+// it was: only the cells the box covers change.
+func TestHelpPopupLeavesTheScreenAroundIt(t *testing.T) {
+	m := helpScreen(t, language.Japanese, 120, 40)
+	before := strings.Split(content(m), "\n")
+	after := strings.Split(content(run(t, m, "?")), "\n")
+
+	row, col, boxWidth, boxHeight := findBox(t, before, after)
+	for i := range 40 {
+		if i < row || i >= row+boxHeight {
+			if got, want := line(after, i), line(before, i); got != want {
+				t.Errorf("row %d changed outside the box:\n got %q\nwant %q", i, got, want)
+			}
+			continue
+		}
+		if got, want := columns(line(after, i), 0, col), columns(line(before, i), 0, col); got != want {
+			t.Errorf("row %d changed left of the box:\n got %q\nwant %q", i, got, want)
+		}
+		if got, want := columns(line(after, i), col+boxWidth, 120), columns(line(before, i), col+boxWidth, 120); got != want {
+			t.Errorf("row %d changed right of the box:\n got %q\nwant %q", i, got, want)
+		}
+	}
+}
+
+// TestHelpPopupIsCentred puts the box in the middle of the screen.
+func TestHelpPopupIsCentred(t *testing.T) {
+	m := helpScreen(t, language.Japanese, 120, 40)
+	before := strings.Split(content(m), "\n")
+	after := strings.Split(content(run(t, m, "?")), "\n")
+
+	row, col, boxWidth, boxHeight := findBox(t, before, after)
+	if want := (40 - boxHeight) / 2; row != want {
+		t.Errorf("the box starts on row %d, want %d", row, want)
+	}
+	if want := (120 - boxWidth) / 2; col != want {
+		t.Errorf("the box starts at column %d, want %d", col, want)
+	}
+}
+
+// TestHelpPopupFitsNarrowTerminals keeps the box on the screen however small
+// the terminal is: a box wider or taller than the screen loses its frame and
+// the keys past the edge. The board under it may run past a short terminal on
+// its own; that is the board's business, so only the box is held to the
+// height.
+func TestHelpPopupFitsNarrowTerminals(t *testing.T) {
+	for _, lang := range []struct {
+		name string
+		tag  language.Tag
+	}{{"en", language.English}, {"ja", language.Japanese}} {
+		// 40x6 is too short for the keys of the board, so rows are cut.
+		for _, size := range []struct{ width, height int }{{40, 24}, {80, 10}, {40, 6}} {
+			t.Run(fmt.Sprintf("%s_%dx%d", lang.name, size.width, size.height), func(t *testing.T) {
+				m := helpScreen(t, lang.tag, size.width, size.height)
+				before := strings.Split(content(m), "\n")
+				got := content(run(t, m, "?"))
+				after := strings.Split(got, "\n")
+				for _, l := range after {
+					if w := ansi.StringWidth(l); w > size.width {
+						t.Errorf("line is %d columns wide, want at most %d: %q", w, size.width, l)
+					}
+				}
+				if len(after) > max(len(before), size.height) {
+					t.Errorf("got %d lines, want at most %d:\n%s", len(after), max(len(before), size.height), got)
+				}
+				row, col, w, h := findBox(t, before, after)
+				if row < 0 || row+h > size.height || col < 0 || col+w > size.width {
+					t.Errorf("the box is %dx%d at row %d, column %d: off a %dx%d screen:\n%s",
+						w, h, row, col, size.width, size.height, got)
+				}
+			})
+		}
+	}
+}
+
+// TestOverlayCentreSplitsWideCharacters keeps every column in place when the
+// edge of the box falls in the middle of a Japanese character.
+func TestOverlayCentreSplitsWideCharacters(t *testing.T) {
+	base := strings.TrimSuffix(strings.Repeat(strings.Repeat("あ", 10)+"\n", 5), "\n")
+	box := "+----+\n|    |\n+----+" // 6 wide: from the odd column 7 to the odd column 13
+
+	lines := strings.Split(ansi.Strip(overlayCentre(base, box, 20, 5)), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("got %d lines, want 5:\n%s", len(lines), strings.Join(lines, "\n"))
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(l); w != 20 {
+			t.Errorf("line %d is %d columns wide, want 20: %q", i, w, l)
+		}
+		if i == 0 || i == 4 {
+			continue
+		}
+		if got, want := columns(l, 7, 13), strings.Split(box, "\n")[i-1]; got != want {
+			t.Errorf("line %d has %q in columns 7-12, want %q", i, got, want)
+		}
+	}
+}
+
+// TestOverlayCentrePadsShortLines reaches the middle of a screen whose lines
+// stop short of it, such as the error screen's few lines, and adds nothing
+// past the box.
+func TestOverlayCentrePadsShortLines(t *testing.T) {
+	box := "+---+\n|   |\n+---+"
+	want := []string{"short", "       +---+", "       |   |", "       +---+"}
+
+	got := strings.Split(ansi.Strip(overlayCentre("short", box, 20, 5)), "\n")
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+// helpScreen is the Work board loaded at the given size and language, with
+// Japanese titles on its cards so the box has wide characters to cut through.
+func helpScreen(t *testing.T, lang language.Tag, width, height int) Model {
+	t.Helper()
+	i18n.SetLanguage(lang)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+	src := &fakeSource{work: domain.Work{domain.SectionReviewRequested: {
+		{Ref: domain.ItemRef{Kind: domain.ItemPR, Repo: "kukv/octoscope", Number: 1}, Title: "ヘルプを画面の中央に重ねて表示する"},
+		{Ref: domain.ItemRef{Kind: domain.ItemPR, Repo: "kukv/koto", Number: 2}, Title: "日本語の見出しが途中で切れないようにする"},
+	}}}
+	next, cmd := New(src, Options{}).Update(tea.WindowSizeMsg{Width: width, Height: height})
+	return resolve(t, next.(Model), cmd)
+}
+
+// findBox reports where the help's box sits: the row and column of its top
+// left corner, and its size. The board draws boxes of its own, so the help's
+// is found from its heading, which sits behind a border and a column of
+// padding.
+func findBox(t *testing.T, before, after []string) (row, col, width, height int) {
+	t.Helper()
+	title := i18n.T("help.title")
+	if strings.Contains(strings.Join(before, "\n"), title) {
+		t.Fatalf("precondition: the screen under the help already says %q", title)
+	}
+	for i, l := range after {
+		j := strings.Index(l, title)
+		if j < 0 {
+			continue
+		}
+		if i == 0 || ansi.StringWidth(l[:j]) < 2 {
+			t.Fatalf("the heading has no frame around it:\n%s", strings.Join(after, "\n"))
+		}
+		row, col = i-1, ansi.StringWidth(l[:j])-2
+		top := ansi.TruncateLeft(line(after, row), col, "")
+		end := strings.Index(top, "╮")
+		if !strings.HasPrefix(top, "╭") || end < 0 {
+			t.Fatalf("no top border above the heading: %q", top)
+		}
+		width = ansi.StringWidth(top[:end]) + 1
+		for k := row + 1; k < len(after); k++ {
+			if strings.HasPrefix(ansi.TruncateLeft(after[k], col, ""), "╰") {
+				return row, col, width, k - row + 1
+			}
+		}
+		t.Fatalf("the box has no bottom:\n%s", strings.Join(after, "\n"))
+	}
+	t.Fatalf("no box on the screen:\n%s", strings.Join(after, "\n"))
+	return 0, 0, 0, 0
+}
+
+// line is the i-th line, or nothing past the last one.
+func line(lines []string, i int) string {
+	if i < len(lines) {
+		return lines[i]
+	}
+	return ""
+}
+
+// columns is what s shows in the display columns [from, to), with half of a
+// wide character cut at either end shown as a space and a short line padded.
+func columns(s string, from, to int) string {
+	head := ansi.Truncate(s, to, "")
+	head += strings.Repeat(" ", to-ansi.StringWidth(head))
+	tail := ansi.TruncateLeft(head, from, "")
+	if ansi.StringWidth(tail) > to-from { // TruncateLeft kept the cut character
+		tail = " " + ansi.TruncateLeft(head, from+1, "")
+	}
+	return strings.Repeat(" ", to-from-ansi.StringWidth(tail)) + tail
 }
 
 // TestHelpFollowsTheViewUnderIt lists the keys the screen offers now, not the
@@ -241,9 +426,9 @@ func TestHelpFollowsTheViewUnderIt(t *testing.T) {
 // help stops taking keys while it is open: the heading still says how to
 // close it, and an empty list must not bring the screen down.
 func TestHelpWithNoKeysStillDraws(t *testing.T) {
-	got := ansi.Strip(helpView(nil, 80, 24))
+	got := ansi.Strip(helpPopup(nil, 80, 24))
 	if !strings.Contains(got, i18n.T("help.title")) || !strings.Contains(got, i18n.T("help.close")) {
-		t.Errorf("helpView(nil) = %q, want the heading and how to close", got)
+		t.Errorf("helpPopup(nil) = %q, want the heading and how to close", got)
 	}
 
 	f := &scenarioSource{pr: scenarioPR(), labels: []domain.Label{{Name: "bug"}}}

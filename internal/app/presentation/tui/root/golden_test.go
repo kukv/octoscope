@@ -79,7 +79,7 @@ func TestGolden(t *testing.T) {
 				twoWarnings.repoLookupTimedOut = true
 				golden.Assert(t, fmt.Sprintf("app_two_warnings_%s_%d", lang.name, w), twoWarnings.View().Content)
 
-				// No --repo starts on the Work board; ? covers the screen with
+				// No --repo starts on the Work board; ? puts a box over it with
 				// the keys of that board. Recorded loaded, so the hints are
 				// those of a real board and not of its first frame.
 				helpOnWork := press(goldenModelReady(t, w, Options{}), "?")

@@ -14,8 +14,6 @@ import (
 func (m Model) View() tea.View {
 	var content string
 	switch top, ok := m.top(); {
-	case m.helpOpen:
-		content = helpView(m.activeHints(), m.width, m.height)
 	case m.errText != "":
 		content = m.errorView()
 	case ok && top == overlayDiff:
@@ -26,6 +24,13 @@ func (m Model) View() tea.View {
 		content = m.detail.View()
 	default:
 		content = m.tabRow() + "\n\n" + m.activeTab()
+	}
+	if m.helpOpen {
+		// Narrower than the heading, the margins go before the heading does.
+		minPopup := min(ansi.StringWidth(i18n.T("help.title"))+helpHeadingGap+
+			ansi.StringWidth(i18n.T("help.close"))+helpFrame, m.width)
+		box := helpPopup(m.activeHints(), max(m.width-2*helpMargin, minPopup), m.height)
+		content = overlayCentre(content, box, m.width, m.height)
 	}
 	v := tea.NewView(content)
 	v.AltScreen = true
