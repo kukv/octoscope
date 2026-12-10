@@ -376,8 +376,23 @@ footer:
       other: "esc:back"
     quit:
       other: "q:quit"
+  help:
+    other: "?:help"
   work:
-    other: "h/l:column  j/k:move  enter:detail  r:refresh  d:diff  s:checks  q:quit"
+    column:
+      other: "h/l:column"
+    move:
+      other: "j/k:move"
+    open:
+      other: "enter:detail"
+    refresh:
+      other: "r:refresh"
+    diff:
+      other: "d:diff"
+    checks:
+      other: "s:checks"
+    quit:
+      other: "q:quit"
   # detail's key bar is built from these, most important first, and dropped
   # from the end when the terminal is too narrow for all of them (see
   # internal/app/presentation/tui/layout.FitKeyBar, the same mechanism as diff's below). esc

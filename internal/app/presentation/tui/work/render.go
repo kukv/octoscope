@@ -95,7 +95,21 @@ func (m Model) hasNotice() bool {
 }
 
 func (m Model) keyBar() string {
-	return theme.Dim().Render(layout.Clip(i18n.T("footer.work"), m.width))
+	return theme.Dim().Render(layout.FitKeyBar(m.Hints(), i18n.T("footer.help"), m.width))
+}
+
+// Hints is the board's keys, most important first. The board has no text
+// input, so the help hint can always be added.
+func (m Model) Hints() []string {
+	return []string{
+		i18n.T("footer.work.column"),
+		i18n.T("footer.work.move"),
+		i18n.T("footer.work.open"),
+		i18n.T("footer.work.refresh"),
+		i18n.T("footer.work.diff"),
+		i18n.T("footer.work.checks"),
+		i18n.T("footer.work.quit"),
+	}
 }
 
 func (m Model) drawerShown() bool { return m.width >= drawer.MinColumns }

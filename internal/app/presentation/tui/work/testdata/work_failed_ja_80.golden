@@ -37,4 +37,4 @@
 
 
 [38;2;248;81;73m取得できませんでした · gh api: HTTP 502: Bad gateway (https://api.github.com/gr…[m
-[38;2;139;148;158mh/l:列  j/k:移動  enter:詳細  r:再取得  d:diff  s:checks  q:終了[m
+[38;2;139;148;158mh/l:列  j/k:移動  enter:詳細  r:再取得  d:diff  s:checks  q:終了  ?:ヘルプ[m

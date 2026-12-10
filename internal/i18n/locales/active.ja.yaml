@@ -365,8 +365,23 @@ footer:
       other: "esc:戻る"
     quit:
       other: "q:終了"
+  help:
+    other: "?:ヘルプ"
   work:
-    other: "h/l:列  j/k:移動  enter:詳細  r:再取得  d:diff  s:checks  q:終了"
+    column:
+      other: "h/l:列"
+    move:
+      other: "j/k:移動"
+    open:
+      other: "enter:詳細"
+    refresh:
+      other: "r:再取得"
+    diff:
+      other: "d:diff"
+    checks:
+      other: "s:checks"
+    quit:
+      other: "q:終了"
   # detail のキーバーはこの並びから組み立てる。重要なものから先に並べ、
   # 端末幅が足りないときは末尾から落とす（internal/app/presentation/tui/layout.FitKeyBar。
   # diff の下の同じ仕組み）。esc は先頭に置く — 落としてはいけない
