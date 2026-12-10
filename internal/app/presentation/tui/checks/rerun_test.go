@@ -2,10 +2,13 @@ package checks
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/text/language"
 
 	"github.com/kukv/octoscope/internal/app/domain"
 	"github.com/kukv/octoscope/internal/i18n"
@@ -99,5 +102,40 @@ func TestRerunOnAStatusContextSaysWhyItCannot(t *testing.T) {
 	m := press(moveTo(t, open(t, 120), "ci/circleci"), "R")
 	if view := m.View(); !strings.Contains(view, i18n.T("checks.decline_rerun_status_context")) {
 		t.Errorf("R on a StatusContext said nothing:\n%s", view)
+	}
+}
+
+func TestChecksHintsPerState(t *testing.T) {
+	m := open(t, 120)
+	if got := m.Hints(); len(got) == 0 || got[0] != i18n.T("footer.checks.esc") {
+		t.Errorf("view: Hints() = %q, want the view's keys led by esc", got)
+	}
+
+	m = press(m, "R")
+	want := []string{
+		i18n.T("footer.checks.rerun_cancel"),
+		i18n.T("footer.checks.rerun_scope"),
+		i18n.T("footer.checks.rerun_send"),
+	}
+	if got := m.Hints(); !slices.Equal(got, want) {
+		t.Errorf("rerun popup: Hints() = %q, want %q", got, want)
+	}
+
+	m.rerunPhase = rerunWorking
+	if got := m.Hints(); len(got) != 0 {
+		t.Errorf("rerun working: Hints() = %q, want none (every key is swallowed)", got)
+	}
+	if bar := m.keyBar(); bar != "" {
+		t.Errorf("rerun working: keyBar() = %q, want none", bar)
+	}
+}
+
+func TestRerunKeyBarLeadsWithEscAndKeepsHelpAtJa80(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+	bar := ansi.Strip(press(open(t, 80), "R").keyBar())
+	if !strings.HasPrefix(bar, i18n.T("footer.checks.rerun_cancel")) ||
+		!strings.HasSuffix(bar, i18n.T("footer.help")) {
+		t.Errorf("rerun bar = %q, want esc first and %q last", bar, i18n.T("footer.help"))
 	}
 }

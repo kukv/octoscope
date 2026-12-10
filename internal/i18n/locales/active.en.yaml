@@ -469,6 +469,12 @@ footer:
       other: "L:full log"
     rerun:
       other: "R:rerun"
+    rerun_cancel:
+      other: "esc:cancel"
+    rerun_scope:
+      other: "j/k:scope"
+    rerun_send:
+      other: "enter:rerun"
     pane:
       other: "h/l:pane"
     open:

@@ -454,6 +454,12 @@ footer:
       other: "L:全ログ"
     rerun:
       other: "R:再実行"
+    rerun_cancel:
+      other: "esc:中止"
+    rerun_scope:
+      other: "j/k:範囲"
+    rerun_send:
+      other: "enter:再実行"
     pane:
       other: "h/l:ペイン"
     open:
