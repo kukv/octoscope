@@ -17,9 +17,10 @@ import (
 )
 
 type fakeSource struct {
-	query string
-	items []domain.WorkItem
-	err   error
+	query    string
+	searches int
+	items    []domain.WorkItem
+	err      error
 
 	labels    []domain.Label
 	labelRepo string
@@ -31,6 +32,7 @@ type fakeSource struct {
 
 func (f *fakeSource) SearchItems(_ context.Context, query string) ([]domain.WorkItem, error) {
 	f.query = query
+	f.searches++
 	return f.items, f.err
 }
 
@@ -69,7 +71,16 @@ func newTestModel(t *testing.T, store *fakeStore) Model {
 	t.Helper()
 
 	m := New(store)
-	return resolve(t, m, m.Init())
+	return open(t, m)
+}
+
+// open is the tab coming on screen: the first search runs and its answer is
+// fed back to the model that started it.
+func open(t *testing.T, m Model) Model {
+	t.Helper()
+
+	m, cmd := m.Open()
+	return resolve(t, m, cmd)
 }
 
 // resolve runs a command the model handed back and feeds its message in, the
@@ -117,10 +128,40 @@ func TestTheFirstSearchAsksForWhatTheFormMeans(t *testing.T) {
 
 	src := &fakeSource{}
 	m := New(src)
-	resolve(t, m, m.Init())
+	open(t, m)
 
 	if src.query != "is:open" {
 		t.Errorf("searched for %q, want %q", src.query, "is:open")
+	}
+}
+
+// A search spans all of GitHub; a tab nobody has opened must not run one just
+// because something elsewhere asked for a refresh.
+func TestRefreshBeforeOpenDoesNotSearch(t *testing.T) {
+	t.Parallel()
+
+	_, cmd := New(&fakeSource{}).Refresh()
+	if cmd != nil {
+		t.Error("Refresh searched before the tab was ever opened")
+	}
+}
+
+func TestOpenSearchesOnce(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	m := New(src)
+	m, cmd := m.Open()
+	if cmd == nil {
+		t.Fatal("the first Open started no search")
+	}
+	m = resolve(t, m, cmd)
+	if src.searches != 1 {
+		t.Fatalf("searches after the first Open = %d, want 1", src.searches)
+	}
+
+	if _, cmd := m.Open(); cmd != nil {
+		t.Error("a second Open started another search")
 	}
 }
 
@@ -129,7 +170,7 @@ func TestTheResultsArriveOnTheModel(t *testing.T) {
 
 	src := &fakeSource{items: []domain.WorkItem{{Title: "fix the thing"}}}
 	m := New(src)
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 
 	if len(m.items) != 1 || m.items[0].Title != "fix the thing" {
 		t.Errorf("items = %v, want the one the source returned", m.items)
@@ -146,7 +187,7 @@ func TestARejectedQueryIsReportedOnTheTab(t *testing.T) {
 
 	src := &fakeSource{err: errors.New("gh api: Invalid search query")}
 	m := New(src)
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 
 	if m.notice == "" {
 		t.Fatal("nothing to show the user about a rejected query")
@@ -193,7 +234,7 @@ func TestSpaceChangesAFilterWithoutSearching(t *testing.T) {
 
 	src := &fakeSource{}
 	m := New(src)
-	m = resolve(t, m, m.Init()) // the first search
+	m = open(t, m) // the first search
 	src.query = ""
 
 	m, cmd := press(m, " ")
@@ -210,7 +251,7 @@ func TestEnterOnAFilterRunsTheSearchItBuilt(t *testing.T) {
 
 	src := &fakeSource{}
 	m := New(src)
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 
 	m, _ = press(m, " ") // type: all -> pr
 	m, cmd := press(m, "enter")
@@ -228,7 +269,7 @@ func TestTypingIntoAFilterReachesTheQuery(t *testing.T) {
 
 	src := &fakeSource{}
 	m := New(src)
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 
 	m, _ = press(m, "j") // type -> state
 	m, _ = press(m, "j") // state -> org
@@ -271,7 +312,7 @@ func TestTheEditedQueryIsWhatIsSearchedFor(t *testing.T) {
 
 	src := &fakeSource{}
 	m := New(src)
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 
 	m, _ = press(m, "e")
 	for _, r := range " draft:false" {
@@ -304,7 +345,7 @@ func TestAnEmptyRawQueryGoesBackToTheFilters(t *testing.T) {
 
 			src := &fakeSource{}
 			m := New(src)
-			m = resolve(t, m, m.Init())
+			m = open(t, m)
 
 			m, _ = press(m, "e")
 			for _, r := range " draft:false" {
@@ -342,7 +383,7 @@ func TestEnterOnAPickedFilterDropsTheRawQuery(t *testing.T) {
 
 	src := &fakeSource{}
 	m := New(src)
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 
 	m, _ = press(m, "e")
 	for _, r := range " author:kukv" {
@@ -605,7 +646,7 @@ func TestNoCandidatesUntilARepositoryIsNamed(t *testing.T) {
 	src := &fakeSource{labels: []domain.Label{{Name: "bug"}}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = onFilter(t, m, FilterLabel)
 
 	if strings.Contains(m.View(), "bug") {
@@ -622,7 +663,7 @@ func TestTheLabelsOfTheNamedRepositoryAreOffered(t *testing.T) {
 	src := &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "enhancement"}}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 	m = resolveCandidates(t, m, FilterLabel)
 
@@ -640,7 +681,7 @@ func TestTheSameRepositoryIsNotAskedForTwice(t *testing.T) {
 	src := &fakeSource{labels: []domain.Label{{Name: "bug"}}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 
 	m, cmd := onFilterCmd(t, m, FilterLabel)
@@ -664,7 +705,7 @@ func TestARepositoryBeingFetchedIsNotAskedForAgain(t *testing.T) {
 	src := &fakeSource{labels: []domain.Label{{Name: "bug"}}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 
 	m, cmd := onFilterCmd(t, m, FilterLabel)
@@ -685,7 +726,7 @@ func TestAStaleAnswerLeavesTheFetchInFlight(t *testing.T) {
 	src := &fakeSource{labels: []domain.Label{{Name: "bug"}}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 
 	m, cmd := onFilterCmd(t, m, FilterLabel)
@@ -707,7 +748,7 @@ func TestAFailedFetchIsAskedForAgain(t *testing.T) {
 	src := &fakeSource{labelErr: errors.New("gh: HTTP 502")}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 
 	m, cmd := onFilterCmd(t, m, FilterLabel)
@@ -732,7 +773,7 @@ func TestTheAuthorsOfTheNamedRepositoryAreOffered(t *testing.T) {
 	src := &fakeSource{users: []string{"octocat"}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 	m = resolveCandidates(t, m, FilterAuthor)
 
@@ -940,7 +981,7 @@ func TestClearingTheRepoHidesItsStaleCandidates(t *testing.T) {
 	src := &fakeSource{labels: []domain.Label{{Name: "bug"}}}
 	m := New(src)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = resolve(t, m, m.Init())
+	m = open(t, m)
 	m = withRepo(t, m)
 	m, cmd := onFilterCmd(t, m, FilterLabel)
 	m = resolve(t, m, cmd)

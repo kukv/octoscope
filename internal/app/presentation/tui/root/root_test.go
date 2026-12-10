@@ -375,9 +375,10 @@ func TestASearchResultOpensTheDetailView(t *testing.T) {
 	t.Parallel()
 
 	m := started(t)
-	m = press(m, "3")
+	m, cmd := pressCmd(m, "3")
+	m = resolve(t, m, cmd)
 	m = press(m, "l")
-	m, cmd := pressCmd(m, "enter")
+	m, cmd = pressCmd(m, "enter")
 	m = resolve(t, m, cmd)
 	if len(m.stack) == 0 {
 		t.Error("enter on a result opened nothing")
@@ -686,7 +687,7 @@ func TestAMergeRefreshesSearchToo(t *testing.T) {
 	}}}
 	next, cmd := New(f, Options{}).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m := resolve(t, next.(Model), cmd)
-	m = press(m, "3")
+	m = pressResolving(t, m, "3")
 	m = press(m, "l")
 	m, cmd = pressCmd(m, "enter")
 	m = resolve(t, m, cmd)
@@ -1641,5 +1642,93 @@ func TestAFailedViewerLookupIsNotAnError(t *testing.T) {
 	}
 	if strings.Contains(content(m), "boom") {
 		t.Error("a failed viewer lookup reached the screen")
+	}
+}
+
+// firstSize is the WindowSizeMsg Bubble Tea sends at start-up, with every
+// command it yields run.
+func firstSize(t *testing.T, f *fakeSource, opts Options) Model {
+	t.Helper()
+	next, cmd := New(f, opts).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	return resolve(t, next.(Model), cmd)
+}
+
+// pressResolving is press for a key whose commands must run too.
+func pressResolving(t *testing.T, m Model, k string) Model {
+	t.Helper()
+	m, cmd := pressCmd(m, k)
+	return resolve(t, m, cmd)
+}
+
+// A search spans all of GitHub. Starting octoscope must not run one for a tab
+// that is not on screen, whichever tab it lands on.
+func TestStartUpDoesNotSearch(t *testing.T) {
+	for name, opts := range map[string]Options{
+		"no options": {},
+		"--repo":     {Repo: "kukv/demo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSource{}
+			firstSize(t, f, opts)
+
+			if f.searchCalls != 0 {
+				t.Errorf("start-up ran %d searches, want 0", f.searchCalls)
+			}
+		})
+	}
+}
+
+func TestOpeningSearchTwiceSearchesOnce(t *testing.T) {
+	f := &fakeSource{}
+	m := firstSize(t, f, Options{})
+
+	m = pressResolving(t, m, "3")
+	m = pressResolving(t, m, "1")
+	_ = pressResolving(t, m, "3")
+	if f.searchCalls != 1 {
+		t.Errorf("searches after opening Search twice = %d, want 1", f.searchCalls)
+	}
+
+	// Opening it by clicking its tab is opening it as well.
+	g := &fakeSource{}
+	m = firstSize(t, g, Options{})
+	x := strings.Index(strings.Split(content(m), "\n")[0], i18n.T("tab.search"))
+	if x < 0 {
+		t.Fatal("setup: the tab row does not show the Search tab")
+	}
+	next, cmd := m.Update(click(x, 0))
+	resolve(t, next.(Model), cmd)
+	if g.searchCalls != 1 {
+		t.Errorf("searches after clicking the Search tab = %d, want 1", g.searchCalls)
+	}
+}
+
+// default_tab: search starts on a tab that is on screen from the first frame,
+// so the first search must run without the user pressing anything.
+func TestDefaultTabSearchRunsTheFirstSearch(t *testing.T) {
+	f := &fakeSource{searchItems: []domain.WorkItem{{
+		Ref:   domain.ItemRef{Kind: domain.ItemPR, Repo: "kukv/demo", Number: 1},
+		Title: "a result",
+	}}}
+	m := firstSize(t, f, Options{DefaultTab: "search"})
+
+	if f.searchCalls != 1 {
+		t.Errorf("searches = %d, want 1", f.searchCalls)
+	}
+	if !strings.Contains(content(m), "a result") {
+		t.Errorf("the result is not on screen:\n%s", content(m))
+	}
+}
+
+// Nothing a write does may search a tab nobody opened.
+func TestWritesDoNotSearchAnUnopenedTab(t *testing.T) {
+	f := &fakeSource{}
+	m := firstSize(t, f, Options{Repo: "kukv/demo"})
+
+	_, cmd := m.Update(merge.MergedMsg{})
+	resolve(t, m, cmd)
+
+	if f.searchCalls != 0 {
+		t.Errorf("a merge ran %d searches on a tab never opened, want 0", f.searchCalls)
 	}
 }
