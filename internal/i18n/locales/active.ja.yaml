@@ -431,7 +431,10 @@ footer:
     cancel:
       other: "esc:取消"
   discard:
-    other: "y:破棄  n:やめる"
+    yes:
+      other: "y:破棄"
+    no:
+      other: "n:やめる"
   # diff のキーバーはこの並びから組み立てる。重要なものから先に並べ、
   # 端末幅が足りないときは末尾から落とす（internal/app/presentation/tui/layout.FitKeyBar）。
   # esc は先頭に置く — 落としてはいけない唯一の出口だから。
@@ -457,7 +460,10 @@ footer:
     refresh:
       other: "r:再取得"
   diff_comment:
-    other: "ctrl+s:送信  esc:取消"
+    send:
+      other: "ctrl+s:送信"
+    cancel:
+      other: "esc:取消"
   # diff の下と同じ仕組み（internal/app/presentation/tui/layout.FitKeyBar）で、checks の
   # キーバーはこの並びから組み立てる。esc は先頭に置く — 落としてはいけない
   # 唯一の出口だから。

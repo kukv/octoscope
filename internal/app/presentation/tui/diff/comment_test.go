@@ -398,7 +398,7 @@ func TestTheComposerShowsItsOwnPlaceholderAndFooter(t *testing.T) {
 	if !strings.Contains(out, i18n.T("diff.comment_placeholder")) {
 		t.Errorf("the composer does not show its placeholder:\n%s", out)
 	}
-	if !strings.Contains(out, i18n.T("footer.diff_comment")) {
+	if !strings.Contains(out, i18n.T("footer.diff_comment.send")) {
 		t.Errorf("the key bar was not swapped for the composer's:\n%s", out)
 	}
 }

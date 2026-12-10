@@ -37,4 +37,4 @@ logo.png              [38;2;38;45;57m│[m[48;2;37;23;28m[38;2;139;148;158m 
                       [38;2;38;45;57m│[m
                       [38;2;38;45;57m│[m
                       [38;2;38;45;57m│[m
-[38;2;139;148;158mesc:back  c:comment  v:review  j/k:line  [/]:file  {/}:hunk  enter:open  h/l:pane  r:refresh  X:discard[m
+[38;2;139;148;158mesc:back  c:comment  v:review  j/k:line  [/]:file  {/}:hunk  enter:open  h/l:pane  r:refresh  X:discard  ?:help[m

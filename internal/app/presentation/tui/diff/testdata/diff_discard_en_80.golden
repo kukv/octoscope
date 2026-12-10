@@ -27,4 +27,4 @@
 
 
 [38;2;248;81;73mDiscard the unsubmitted review and every comment on it?[m
-[38;2;139;148;158my:discard  n:keep[m
+[38;2;139;148;158my:discard  n:keep  ?:help[m
