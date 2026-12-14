@@ -21,6 +21,12 @@ var workQueries = [domain.WorkSectionCount]string{
 	domain.SectionMentioned:       "is:open mentions:@me archived:false",
 }
 
+// searchPageSize is how many results one search asks for: a whole Work
+// column, or one page of the Search tab. Each result carries up to a hundred
+// labels and check contexts, so a bigger page is a heavier answer for every
+// column at once.
+const searchPageSize = 50
+
 func workQuery(s domain.WorkSection) string {
 	return workQueries[s]
 }
@@ -31,19 +37,19 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	if s < 0 || int(s) >= len(workQueries) {
 		return nil, fmt.Errorf("unknown work section %d", s)
 	}
-	nodes, err := g.backend.SearchItems(ctx, workQuery(s))
+	page, err := g.backend.SearchItems(ctx, workQuery(s), searchPageSize, "")
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toWorkItems(page.Items), nil
 }
 
 func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+	page, err := g.backend.SearchItems(ctx, query, searchPageSize, "")
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toWorkItems(page.Items), nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {

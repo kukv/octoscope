@@ -35,7 +35,8 @@ func TestASearchResultParsesIntoSearchItems(t *testing.T) {
 	f := &fake{body: []byte(workJSON)}
 	c := f.client()
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", 50, "")
+	items := page.Items
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
@@ -71,7 +72,7 @@ func TestSearchItemsReportsAFailure(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte("not json"), nil }}
 
-	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me"); err == nil {
+	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me", 50, ""); err == nil {
 		t.Error("SearchItems accepted a body that is not JSON")
 	}
 }
@@ -90,7 +91,8 @@ func TestStatusCheckContextsWithNoRollupIsEmpty(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(noRollupJSON), nil }}
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", 50, "")
+	items := page.Items
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
@@ -123,7 +125,8 @@ func TestStatusCheckContextsKeepsEachShapesOwnFields(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(namedJSON), nil }}
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", 50, "")
+	items := page.Items
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
@@ -264,7 +267,8 @@ func TestSearchItemsParsesARecordedResponse(t *testing.T) {
 
 	c := fileClient(t, "testdata/work_section.json")
 	// The recording was taken with the assigned column's own query.
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", 50, "")
+	items := page.Items
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
@@ -303,7 +307,8 @@ func TestTheSearchRollupCountsCoverEveryContext(t *testing.T) {
 	t.Parallel()
 
 	c := fileClient(t, "testdata/work_section.json")
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", 50, "")
+	items := page.Items
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
@@ -353,7 +358,8 @@ func TestAMergedPullRequestComesBackMerged(t *testing.T) {
 	]}}}`
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(merged), nil }}
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", 50, "")
+	items := page.Items
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
@@ -391,10 +397,11 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 	t.Parallel()
 
 	c := fileClient(t, "testdata/search_items.json")
-	items, err := c.SearchItems(context.Background(), "repo:kukv/octoscope")
+	page, err := c.SearchItems(context.Background(), "repo:kukv/octoscope", 50, "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	if len(items) == 0 {
 		t.Fatal("no items parsed out of the recording")
 	}
@@ -409,5 +416,45 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 	// open ones. A recording that lost that would stop testing the state.
 	if len(states) < 2 {
 		t.Errorf("the recording holds only %v; re-record it over open and closed items", states)
+	}
+	// The recording is a first page with more behind it: without a total and
+	// a cursor the Search tab could neither say how many there are nor ask
+	// for the rest.
+	if page.Total <= len(items) {
+		t.Errorf("total %d is not past the %d items on the page; re-record a query with more than one page", page.Total, len(items))
+	}
+	if !page.HasNextPage || page.EndCursor == "" {
+		t.Errorf("hasNextPage %v, endCursor %q: the page does not say where the next one starts", page.HasNextPage, page.EndCursor)
+	}
+}
+
+// GitHub rejects an empty string as a cursor, so the first page has to leave
+// after out and let it default to null.
+func TestTheFirstPageSendsNoCursor(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{body: []byte(workJSON)}
+	if _, err := f.client().SearchItems(context.Background(), "is:open", 50, ""); err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if !slices.Contains(f.vars[0], N("first", 50)) {
+		t.Errorf("vars %v do not ask for the page size given", f.vars[0])
+	}
+	for _, v := range f.vars[0] {
+		if v.Name == "after" {
+			t.Errorf("the first page sent after = %+v", v)
+		}
+	}
+}
+
+func TestALaterPageSendsTheCursor(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{body: []byte(workJSON)}
+	if _, err := f.client().SearchItems(context.Background(), "is:open", 50, "abc"); err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if !slices.Contains(f.vars[0], S("after", "abc")) {
+		t.Errorf("vars %v do not carry the cursor", f.vars[0])
 	}
 }

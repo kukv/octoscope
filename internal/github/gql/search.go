@@ -14,9 +14,23 @@ var workQuery string
 type workResponse struct {
 	Data struct {
 		Results struct {
+			IssueCount int `json:"issueCount"`
+			PageInfo   struct {
+				HasNextPage bool   `json:"hasNextPage"`
+				EndCursor   string `json:"endCursor"`
+			} `json:"pageInfo"`
 			Nodes []SearchItem `json:"nodes"`
 		} `json:"results"`
 	} `json:"data"`
+}
+
+// SearchPage is one page of a search. Total is GitHub's count of every match,
+// which can run past the 1000 results it will page through.
+type SearchPage struct {
+	Items       []SearchItem
+	Total       int
+	EndCursor   string
+	HasNextPage bool
 }
 
 // SearchItem is one row of a GitHub issue search, as work.graphql selects it.
@@ -99,23 +113,34 @@ type CheckContext struct {
 	State      string `json:"state"`
 }
 
-// SearchItems runs one GitHub issue search and returns what it found. The
+// SearchItems runs one page of a GitHub issue search. An empty after asks for
+// the first page. The
 // query is the user's, so a rejected one is an ordinary failure to report
 // rather than a broken document.
 //
 // There is no partial body worth salvaging, unlike RepoCounts: a search has
 // one result set, and half of one would be read as "that is all there is".
 // The error carries what GitHub said, which is what a user has to act on.
-func (c *Client) SearchItems(ctx context.Context, search string) ([]SearchItem, error) {
-	out, err := c.Read(ctx, workQuery, S("search", search))
+func (c *Client) SearchItems(ctx context.Context, search string, first int, after string) (SearchPage, error) {
+	vars := []Var{S("search", search), N("first", first)}
+	if after != "" {
+		vars = append(vars, S("after", after))
+	}
+	out, err := c.Read(ctx, workQuery, vars...)
 	if err != nil {
-		return nil, err
+		return SearchPage{}, err
 	}
 	var resp workResponse
 	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, fmt.Errorf("parse search: %w", err)
+		return SearchPage{}, fmt.Errorf("parse search: %w", err)
 	}
-	return resp.Data.Results.Nodes, nil
+	r := resp.Data.Results
+	return SearchPage{
+		Items:       r.Nodes,
+		Total:       r.IssueCount,
+		EndCursor:   r.PageInfo.EndCursor,
+		HasNextPage: r.PageInfo.HasNextPage,
+	}, nil
 }
 
 func (n SearchItem) StatusCheckRollup() CheckRollup {

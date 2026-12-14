@@ -107,8 +107,8 @@ func (f fakeBackend) ListOwnRepos(ctx context.Context, owner string, limit int) 
 	return f.listOwnRepos(ctx, owner, limit)
 }
 
-func (f fakeBackend) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
-	return f.searchItems(ctx, query)
+func (f fakeBackend) SearchItems(ctx context.Context, query string, first int, after string) (gql.SearchPage, error) {
+	return f.searchItems(ctx, query, first, after)
 }
 
 func (f fakeBackend) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -150,7 +150,7 @@ func TestEveryOverrideKeepsFatalErrorsFatal(t *testing.T) {
 		disableAutoMerge:   func(context.Context, string) error { return authErr },
 		searchRepos:        func(context.Context, string, int) ([]github.Repository, error) { return nil, authErr },
 		listOwnRepos:       func(context.Context, string, int) ([]github.Repository, error) { return nil, authErr },
-		searchItems:        func(context.Context, string) ([]gql.SearchItem, error) { return nil, authErr },
+		searchItems:        func(context.Context, string, int, string) (gql.SearchPage, error) { return gql.SearchPage{}, authErr },
 		repoCounts:         func(context.Context, []string) ([]gql.RepoCount, error) { return nil, authErr },
 		addPRComment:       func(context.Context, string, int, string) error { return authErr },
 		addIssueComment:    func(context.Context, string, int, string) error { return authErr },

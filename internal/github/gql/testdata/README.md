@@ -250,16 +250,17 @@ jq . /tmp/counts_partial_raw.json > $D/repo_counts_partial.json
 
 ## `search_items.json`
 
-`work.graphql` を利用者のクエリで叩いた実レスポンス。録った日: 2026-09-12、
-対象: `repo:kukv/octoscope`。`is:pr sort:updated-desc` を付けた版は録り直した
-時点で `kukv/octoscope` に開いている PR が 1 つも無く CLOSED / MERGED しか
-入らなかったため、絞り込みを外して録っている（open な Issue が 1 件（#50）
-残っており、これで OPEN / CLOSED / MERGED の 3 状態が揃う。内訳は
-OPEN 1 件 / CLOSED 4 件 / MERGED 45 件）。
+`work.graphql` を利用者のクエリで叩いた実レスポンス。対象: `repo:kukv/octoscope`。
+絞り込みを付けないのは、OPEN / CLOSED / MERGED の 3 状態を 1 回の録音に揃えるため。
+
+2026-12-15 に、文書が `issueCount` と `pageInfo` を選び `first` を変数で受けるように
+なったのに合わせて録り直した。1 ページ目（50 件）で、総件数 293、`hasNextPage: true`。
+内訳は OPEN 5 件 / CLOSED 2 件 / MERGED 43 件。続きがあるページであることを
+パーステストが前提にしているので、総件数が 50 以下のクエリでは録らない。
 
 ```bash
 gh api graphql -F query=@internal/github/gql/work.graphql \
-  -f search='repo:kukv/octoscope' | jq . > internal/github/gql/testdata/search_items.json
+  -f search='repo:kukv/octoscope' -F first=50 | jq . > internal/github/gql/testdata/search_items.json
 ```
 
 ## `repo_prs.json`

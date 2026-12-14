@@ -65,7 +65,7 @@ type viewerFetcher interface {
 // named repository". Which columns the Work board has, and what each one
 // means, is the gateway's own knowledge: the backend only runs a search.
 type crossRepoLister interface {
-	SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error)
+	SearchItems(ctx context.Context, query string, first int, after string) (gql.SearchPage, error)
 	RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 

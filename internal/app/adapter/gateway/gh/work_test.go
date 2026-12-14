@@ -16,12 +16,12 @@ import (
 // it did not mean to exercise.
 type fakeCrossRepoLister struct {
 	backend
-	searchItems func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchItems func(ctx context.Context, query string, first int, after string) (gql.SearchPage, error)
 	repoCounts  func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 
-func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
-	return f.searchItems(ctx, query)
+func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string, first int, after string) (gql.SearchPage, error) {
+	return f.searchItems(ctx, query, first, after)
 }
 
 func (f fakeCrossRepoLister) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -61,9 +61,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string, _ int, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.SectionMentioned); err != nil {
@@ -80,9 +80,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 func TestListWorkSectionRejectsASectionTheBoardDoesNotHave(t *testing.T) {
 	t.Parallel()
 
-	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, int, string) (gql.SearchPage, error) {
 		t.Error("an unknown section was sent to the backend")
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.WorkSectionCount); err == nil {
@@ -96,9 +96,9 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string, _ int, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
@@ -106,6 +106,29 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
 		t.Errorf("SearchItems sent %q, want %q", gotQuery, want)
+	}
+}
+
+// A Work column and a page of the Search tab are the same search document and
+// the same card: asking for different sizes would give one of them a page
+// GitHub has to build for no screen.
+func TestWorkColumnsAndSearchAskForTheSamePageSize(t *testing.T) {
+	t.Parallel()
+
+	var sizes []int
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, _ string, first int, _ string) (gql.SearchPage, error) {
+		sizes = append(sizes, first)
+		return gql.SearchPage{}, nil
+	}})
+
+	if _, err := g.ListWorkSection(context.Background(), domain.SectionAssigned); err != nil {
+		t.Fatalf("ListWorkSection: %v", err)
+	}
+	if _, err := g.SearchItems(context.Background(), "is:open"); err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if want := []int{50, 50}; !reflect.DeepEqual(sizes, want) {
+		t.Errorf("page sizes = %v, want %v", sizes, want)
 	}
 }
 
