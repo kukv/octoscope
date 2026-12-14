@@ -44,10 +44,6 @@ const (
 	// footerHeight is the blank line and the key bar.
 	queryRowHeight = 2
 	footerHeight   = 2
-
-	// searchCap is what one search asks GitHub for. A page of exactly this
-	// many may have been cut short.
-	searchCap = 50
 )
 
 func (m Model) View() string {
@@ -127,12 +123,11 @@ func (m Model) queryRow() string {
 }
 
 // countText is what the query row says it found: the exact count, or
-// search.result_count_capped once a full page may have been cut short
-// ("50+ results" is not a real quantity to pluralize on, so it has its own
+// search.result_count_capped while GitHub has a further page ("50+ results" is not a real quantity to pluralize on, so it has its own
 // message rather than one built from search.result_count's pieces).
 func (m Model) countText() string {
-	if len(m.items) >= searchCap {
-		return i18n.Tf("search.result_count_capped", map[string]any{"Count": searchCap})
+	if m.next != "" {
+		return i18n.Tf("search.result_count_capped", map[string]any{"Count": len(m.items)})
 	}
 	return i18n.Tn("search.result_count", len(m.items))
 }
@@ -142,8 +137,8 @@ func (m Model) countText() string {
 // read as "Results 2 results". "50+" needs no catalog lookup either, since
 // digits and "+" mean the same thing in every language.
 func (m Model) countBadge() string {
-	if len(m.items) >= searchCap {
-		return fmt.Sprintf("%d+", searchCap)
+	if m.next != "" {
+		return fmt.Sprintf("%d+", len(m.items))
 	}
 	return strconv.Itoa(len(m.items))
 }

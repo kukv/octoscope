@@ -111,6 +111,10 @@ func (f fakeBackend) SearchItems(ctx context.Context, query string) ([]gql.Searc
 	return f.searchItems(ctx, query)
 }
 
+func (f fakeBackend) SearchPage(ctx context.Context, query, after string) (gql.SearchPage, error) {
+	return f.searchPage(ctx, query, after)
+}
+
 func (f fakeBackend) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
 	return f.repoCounts(ctx, repos)
 }
@@ -151,6 +155,7 @@ func TestEveryOverrideKeepsFatalErrorsFatal(t *testing.T) {
 		searchRepos:        func(context.Context, string, int) ([]github.Repository, error) { return nil, authErr },
 		listOwnRepos:       func(context.Context, string, int) ([]github.Repository, error) { return nil, authErr },
 		searchItems:        func(context.Context, string) ([]gql.SearchItem, error) { return nil, authErr },
+		searchPage:         func(context.Context, string, string) (gql.SearchPage, error) { return gql.SearchPage{}, authErr },
 		repoCounts:         func(context.Context, []string) ([]gql.RepoCount, error) { return nil, authErr },
 		addPRComment:       func(context.Context, string, int, string) error { return authErr },
 		addIssueComment:    func(context.Context, string, int, string) error { return authErr },
@@ -194,7 +199,7 @@ func TestEveryOverrideKeepsFatalErrorsFatal(t *testing.T) {
 			return g.SubmitReview(t.Context(), domain.ReviewTarget{PullRequest: "pr-id"}, domain.EventApprove, "")
 		}},
 		{"ListWorkSection", func() error { _, err := g.ListWorkSection(context.Background(), domain.SectionYourPRs); return err }},
-		{"SearchItems", func() error { _, err := g.SearchItems(context.Background(), "is:open"); return err }},
+		{"SearchPage", func() error { _, err := g.SearchPage(context.Background(), "is:open", ""); return err }},
 		{"RepoCounts", func() error { _, err := g.RepoCounts(context.Background(), []string{"kukv/octoscope"}); return err }},
 		{"DiscardReview", func() error { return g.DiscardReview(t.Context(), domain.ReviewHandle("review-id")) }},
 		{"DisableAutoMerge", func() error { return g.DisableAutoMerge(t.Context(), domain.PullRequestHandle("pr-id")) }},

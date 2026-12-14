@@ -17,11 +17,16 @@ import (
 type fakeCrossRepoLister struct {
 	backend
 	searchItems func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchPage  func(ctx context.Context, query, after string) (gql.SearchPage, error)
 	repoCounts  func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 
 func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
 	return f.searchItems(ctx, query)
+}
+
+func (f fakeCrossRepoLister) SearchPage(ctx context.Context, query, after string) (gql.SearchPage, error) {
+	return f.searchPage(ctx, query, after)
 }
 
 func (f fakeCrossRepoLister) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -92,20 +97,27 @@ func TestListWorkSectionRejectsASectionTheBoardDoesNotHave(t *testing.T) {
 
 // TestSearchItemsSendsTheQueryItWasGiven guards that the Search tab's own
 // query reaches the backend unchanged, unlike a Work board column.
-func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
+func TestSearchPageSendsTheQueryAndCursorItWasGiven(t *testing.T) {
 	t.Parallel()
 
-	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
-		gotQuery = query
-		return nil, nil
+	var gotQuery, gotAfter string
+	g := New(fakeCrossRepoLister{searchPage: func(_ context.Context, query, after string) (gql.SearchPage, error) {
+		gotQuery, gotAfter = query, after
+		return gql.SearchPage{Items: []gql.SearchItem{{Number: 7}}, Next: "NEXT"}, nil
 	}})
 
-	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
-		t.Fatalf("SearchItems: %v", err)
+	page, err := g.SearchPage(context.Background(), "repo:kukv/octoscope is:pr", "CUR")
+	if err != nil {
+		t.Fatalf("SearchPage: %v", err)
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
-		t.Errorf("SearchItems sent %q, want %q", gotQuery, want)
+		t.Errorf("SearchPage sent %q, want %q", gotQuery, want)
+	}
+	if gotAfter != "CUR" {
+		t.Errorf("SearchPage sent cursor %q, want CUR", gotAfter)
+	}
+	if len(page.Items) != 1 || page.Items[0].Ref.Number != 7 || page.Next != "NEXT" {
+		t.Errorf("page = %+v, want the item and the cursor carried up", page)
 	}
 }
 

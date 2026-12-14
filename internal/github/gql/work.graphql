@@ -5,10 +5,12 @@
 # reviewDecision and isDraft are GraphQL-only: REST does not expose them
 # (spec 3.3).
 #
-# search is not paged: GitHub's search connection returns at most 1000
-# results however it is paged, well past what a 50-card column shows anyway.
-query ($search: String!) {
-  results: search(type: ISSUE, first: 50, query: $search) {
+# first is SearchPageSize, sent as a variable so the page size is defined once
+# (search.go). after is the cursor of the page before, absent for the first.
+# GitHub's search connection returns at most 1000 results however it is paged.
+query ($search: String!, $first: Int!, $after: String) {
+  results: search(type: ISSUE, first: $first, after: $after, query: $search) {
+    pageInfo { hasNextPage endCursor }
     nodes { ...WorkItem }
   }
 }

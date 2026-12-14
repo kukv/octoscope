@@ -8,12 +8,21 @@ import (
 	"time"
 )
 
+// SearchPageSize is how many results one search request asks for. The Search
+// tab's "N+" count and the Work columns read it from here, and work.graphql
+// takes it as $first rather than spelling the number itself.
+const SearchPageSize = 50
+
 //go:embed work.graphql
 var workQuery string
 
 type workResponse struct {
 	Data struct {
 		Results struct {
+			PageInfo struct {
+				HasNextPage bool   `json:"hasNextPage"`
+				EndCursor   string `json:"endCursor"`
+			} `json:"pageInfo"`
 			Nodes []SearchItem `json:"nodes"`
 		} `json:"results"`
 	} `json:"data"`
@@ -99,7 +108,37 @@ type CheckContext struct {
 	State      string `json:"state"`
 }
 
-// SearchItems runs one GitHub issue search and returns what it found. The
+// SearchPage is one page of a GitHub issue search. Next is the cursor to pass
+// to SearchPage for the page after it, empty on the last.
+type SearchPage struct {
+	Items []SearchItem
+	Next  string
+}
+
+// SearchPage runs one page of a search: the first when after is empty, the
+// one following the cursor otherwise.
+func (c *Client) SearchPage(ctx context.Context, search, after string) (SearchPage, error) {
+	vars := []Var{S("search", search), N("first", SearchPageSize)}
+	if after != "" {
+		vars = append(vars, S("after", after))
+	}
+	out, err := c.Read(ctx, workQuery, vars...)
+	if err != nil {
+		return SearchPage{}, err
+	}
+	var resp workResponse
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return SearchPage{}, fmt.Errorf("parse search: %w", err)
+	}
+	r := resp.Data.Results
+	page := SearchPage{Items: r.Nodes}
+	if r.PageInfo.HasNextPage {
+		page.Next = r.PageInfo.EndCursor
+	}
+	return page, nil
+}
+
+// SearchItems runs one GitHub issue search and returns its first page. The
 // query is the user's, so a rejected one is an ordinary failure to report
 // rather than a broken document.
 //
@@ -107,15 +146,11 @@ type CheckContext struct {
 // one result set, and half of one would be read as "that is all there is".
 // The error carries what GitHub said, which is what a user has to act on.
 func (c *Client) SearchItems(ctx context.Context, search string) ([]SearchItem, error) {
-	out, err := c.Read(ctx, workQuery, S("search", search))
+	page, err := c.SearchPage(ctx, search, "")
 	if err != nil {
 		return nil, err
 	}
-	var resp workResponse
-	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, fmt.Errorf("parse search: %w", err)
-	}
-	return resp.Data.Results.Nodes, nil
+	return page.Items, nil
 }
 
 func (n SearchItem) StatusCheckRollup() CheckRollup {

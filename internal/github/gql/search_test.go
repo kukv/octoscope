@@ -411,3 +411,67 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 		t.Errorf("the recording holds only %v; re-record it over open and closed items", states)
 	}
 }
+
+// The page size is defined once, in SearchPageSize, and sent as $first: a
+// literal in the document would let what is asked for drift from what the
+// rest of the program assumes a full page to be.
+func TestSearchAsksForSearchPageSizeAndFollowsTheCursor(t *testing.T) {
+	t.Parallel()
+
+	if regexp.MustCompile(`search\([^)]*first:\s*\d`).MatchString(workQuery) {
+		t.Error("work.graphql spells the page size; it must take $first")
+	}
+	if SearchPageSize > 100 {
+		t.Errorf("SearchPageSize = %d exceeds GitHub's cap of 100", SearchPageSize)
+	}
+
+	var got [][]Var
+	c := &Client{Do: func(_ context.Context, _ string, vars []Var) ([]byte, error) {
+		got = append(got, vars)
+		return []byte(`{"data":{"results":{"pageInfo":{"hasNextPage":true,"endCursor":"C9"},"nodes":[]}}}`), nil
+	}}
+
+	page, err := c.SearchPage(context.Background(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchPage: %v", err)
+	}
+	if page.Next != "C9" {
+		t.Errorf("Next = %q, want the end cursor", page.Next)
+	}
+	if _, err := c.SearchPage(context.Background(), "is:open", "C9"); err != nil {
+		t.Fatalf("SearchPage: %v", err)
+	}
+
+	has := func(vars []Var, name string) (Var, bool) {
+		for _, v := range vars {
+			if v.Name == name {
+				return v, true
+			}
+		}
+		return Var{}, false
+	}
+	if v, ok := has(got[0], "first"); !ok || v.Kind != VarInt || v.Int != SearchPageSize {
+		t.Errorf("first = %+v, want SearchPageSize as a number", v)
+	}
+	if _, ok := has(got[0], "after"); ok {
+		t.Error("the first page sent an after cursor")
+	}
+	if v, ok := has(got[1], "after"); !ok || v.Str != "C9" {
+		t.Errorf("after = %+v, want C9", v)
+	}
+}
+
+func TestTheLastPageHasNoCursor(t *testing.T) {
+	t.Parallel()
+
+	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) {
+		return []byte(`{"data":{"results":{"pageInfo":{"hasNextPage":false,"endCursor":"C9"},"nodes":[]}}}`), nil
+	}}
+	page, err := c.SearchPage(context.Background(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchPage: %v", err)
+	}
+	if page.Next != "" {
+		t.Errorf("Next = %q, want none on the last page", page.Next)
+	}
+}

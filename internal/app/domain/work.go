@@ -51,3 +51,11 @@ func WorkSections() []WorkSection {
 
 // Work holds the items of each column, indexed by WorkSection.
 type Work [WorkSectionCount][]WorkItem
+
+// WorkPage is one page of a search. Next is the cursor that asks for the page
+// after it, empty when this was the last: the page itself says whether there
+// is more, so nothing has to guess from its length.
+type WorkPage struct {
+	Items []WorkItem
+	Next  string
+}

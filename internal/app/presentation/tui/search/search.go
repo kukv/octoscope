@@ -19,7 +19,7 @@ import (
 // searcher runs one GitHub search. The query is built here and means
 // nothing to the layer below, which only sends it.
 type searcher interface {
-	SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error)
+	SearchPage(ctx context.Context, query, after string) (domain.WorkPage, error)
 }
 
 // candidateSource fills the label and author chips under the filter pane:
@@ -44,6 +44,11 @@ type FatalMsg struct{ Err error }
 type itemsMsg struct {
 	gen   int
 	items []domain.WorkItem
+	// next is the cursor for the page after this one, empty on the last.
+	next string
+	// more says items continue the ones already shown rather than replace
+	// them.
+	more bool
 }
 
 type errMsg struct {
@@ -107,6 +112,10 @@ type Model struct {
 	cursor FilterID
 
 	items []domain.WorkItem
+	// next is the cursor for the page after items, empty when items is all
+	// there is. fetchingMore says that page is already out.
+	next         string
+	fetchingMore bool
 	// sel is the cursor into items, drawn by the result pane.
 	sel int
 
@@ -201,17 +210,29 @@ func (m Model) Refresh() (Model, tea.Cmd) {
 func (m Model) startSearch() (Model, tea.Cmd) {
 	m.gen++
 	m.loading = true
+	m.fetchingMore = false
 	m.notice = ""
-	return m, runSearch(m.src, m.query(), m.gen)
+	return m, runSearch(m.src, m.query(), "", m.gen)
 }
 
-func runSearch(src searcher, query string, gen int) tea.Cmd {
+// loadMore asks for the page after the one shown. It does nothing while one
+// is already out or when there is no next page. The answer carries the
+// generation, so a search started meanwhile drops it.
+func (m Model) loadMore() (Model, tea.Cmd) {
+	if m.next == "" || m.fetchingMore || m.loading {
+		return m, nil
+	}
+	m.fetchingMore = true
+	return m, runSearch(m.src, m.query(), m.next, m.gen)
+}
+
+func runSearch(src searcher, query, after string, gen int) tea.Cmd {
 	return func() tea.Msg {
-		items, err := src.SearchItems(context.Background(), query)
+		page, err := src.SearchPage(context.Background(), query, after)
 		if err != nil {
 			return errMsg{gen: gen, err: err}
 		}
-		return itemsMsg{gen: gen, items: items}
+		return itemsMsg{gen: gen, items: page.Items, next: page.Next, more: after != ""}
 	}
 }
 
@@ -290,7 +311,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.items = msg.items
+		if msg.more {
+			m.items = append(m.items[:len(m.items):len(m.items)], msg.items...)
+		} else {
+			m.items = msg.items
+		}
+		m.next = msg.next
+		m.fetchingMore = false
 		m.loading = false
 		m.fetchedAt = time.Now()
 		if m.sel >= len(m.items) {
@@ -302,6 +329,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.loading = false
+		m.fetchingMore = false
 		if domain.IsFatal(msg.err) {
 			return m, func() tea.Msg { return FatalMsg{Err: msg.err} }
 		}
@@ -451,6 +479,9 @@ func (m Model) handleResultKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "j", "down":
 		if m.sel < len(m.items)-1 {
 			m.sel++
+		} else {
+			// Past the last row: the next page, if there is one.
+			return m.loadMore()
 		}
 		return m, nil
 	case "k", "up":

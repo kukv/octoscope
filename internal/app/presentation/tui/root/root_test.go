@@ -63,9 +63,9 @@ type fakeSource struct {
 	viewerAsked bool
 }
 
-func (f *fakeSource) SearchItems(context.Context, string) ([]domain.WorkItem, error) {
+func (f *fakeSource) SearchPage(context.Context, string, string) (domain.WorkPage, error) {
 	f.searchCalls++
-	return f.searchItems, nil
+	return domain.WorkPage{Items: f.searchItems}, nil
 }
 
 func (f *fakeSource) ListWorkSection(_ context.Context, s domain.WorkSection) ([]domain.WorkItem, error) {

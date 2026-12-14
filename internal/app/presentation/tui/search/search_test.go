@@ -19,8 +19,12 @@ import (
 type fakeSource struct {
 	query    string
 	searches int
-	items    []domain.WorkItem
-	err      error
+	// pages, when set, answers by cursor ("" for the first page); afters
+	// records every cursor asked for.
+	pages  map[string]domain.WorkPage
+	afters []string
+	items  []domain.WorkItem
+	err    error
 
 	labels    []domain.Label
 	labelRepo string
@@ -30,10 +34,14 @@ type fakeSource struct {
 	authorRepo string
 }
 
-func (f *fakeSource) SearchItems(_ context.Context, query string) ([]domain.WorkItem, error) {
+func (f *fakeSource) SearchPage(_ context.Context, query, after string) (domain.WorkPage, error) {
 	f.query = query
+	f.afters = append(f.afters, after)
 	f.searches++
-	return f.items, f.err
+	if f.pages != nil {
+		return f.pages[after], f.err
+	}
+	return domain.WorkPage{Items: f.items}, f.err
 }
 
 func (f *fakeSource) ListLabels(_ context.Context, repo string) ([]domain.Label, error) {
@@ -1043,4 +1051,77 @@ func TestSavedPickerBarListsEveryKey(t *testing.T) {
 			t.Errorf("the picker's bar %q lacks %q", bar, want)
 		}
 	}
+}
+
+func pageOf(n int, next string) domain.WorkPage {
+	items := make([]domain.WorkItem, n)
+	for i := range items {
+		items[i] = domain.WorkItem{Ref: domain.ItemRef{Repo: "kukv/octoscope", Number: i + 1}}
+	}
+	return domain.WorkPage{Items: items, Next: next}
+}
+
+// Moving down past the last row asks for the page after it, once, and the
+// answer is appended to what is shown.
+func TestMovingPastTheLastRowLoadsTheNextPage(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{pages: map[string]domain.WorkPage{
+		"":     pageOf(2, "C1"),
+		"C1":   {Items: []domain.WorkItem{{Title: "third"}}},
+		"NONE": {},
+	}}
+	m := open(t, New(src))
+	m.pane = paneResults
+
+	if got := m.countBadge(); got != "2+" {
+		t.Errorf("badge = %q, want 2+ while more is waiting", got)
+	}
+	m, _ = press(m, "j")
+	m, cmd := press(m, "j") // past the last row
+	if cmd == nil {
+		t.Fatal("no request for the next page")
+	}
+	if _, again := press(m, "j"); again != nil {
+		t.Error("a second request went out while the first was still pending")
+	}
+	m = resolve(t, m, cmd)
+
+	if len(m.items) != 3 || m.items[2].Title != "third" {
+		t.Fatalf("items = %v, want the next page appended", m.items)
+	}
+	if want := []string{"", "C1"}; !equalStrings(src.afters, want) {
+		t.Errorf("cursors asked for = %v, want %v", src.afters, want)
+	}
+	if got := m.countBadge(); got != "3" {
+		t.Errorf("badge = %q, want the exact count once the last page is in", got)
+	}
+	if _, cmd := press(m, "j"); cmd != nil {
+		t.Error("asked for a page after the last one")
+	}
+}
+
+// A search started while the next page was out makes that answer stale.
+func TestAPageForAnOldSearchIsNotAppended(t *testing.T) {
+	t.Parallel()
+
+	m := New(&fakeSource{})
+	m.gen = 2
+	m.items = []domain.WorkItem{{Title: "current"}}
+	next, _ := m.Update(itemsMsg{gen: 1, more: true, items: []domain.WorkItem{{Title: "stale"}}})
+	if len(next.items) != 1 {
+		t.Errorf("items = %v, want the stale page dropped", next.items)
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

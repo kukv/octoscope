@@ -38,12 +38,14 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	return toWorkItems(nodes), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+// SearchPage runs one page of the Search tab's query: the first when after is
+// empty, the one after that cursor otherwise.
+func (g *Gateway) SearchPage(ctx context.Context, query, after string) (domain.WorkPage, error) {
+	page, err := g.backend.SearchPage(ctx, query, after)
 	if err != nil {
-		return nil, wrap(err)
+		return domain.WorkPage{}, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return domain.WorkPage{Items: toWorkItems(page.Items), Next: page.Next}, nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {

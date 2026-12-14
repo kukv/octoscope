@@ -95,12 +95,13 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 
 // Fifty is the cap the search asks for, so a full page may have been cut
 // short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
+func TestAPageWithMoreAfterItSaysSo(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, 50))
+	m := sized(t, 120, nil)
+	m, _ = m.Update(itemsMsg{gen: m.gen, items: make([]domain.WorkItem, 50), next: "CUR"})
 	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
+		t.Errorf("a page with more after it does not say so:\n%s", m.View())
 	}
 }
 
@@ -110,13 +111,19 @@ func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
 func TestTheCappedCountComesFromOneString(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
-	view := m.View()
+	m := sized(t, 120, make([]domain.WorkItem, 50))
+	next, _ := m.Update(itemsMsg{gen: m.gen, items: make([]domain.WorkItem, 50), next: "CUR"})
+	view := next.View()
 	if !strings.Contains(view, "50+") {
 		t.Errorf("the capped count is missing:\n%s", view)
 	}
 	if strings.Contains(view, "50+  ") {
 		t.Errorf("the capped count has a hole where a word was cut out:\n%s", view)
+	}
+
+	// A page of exactly 50 with nothing after it is a real count, not a cap.
+	if strings.Contains(m.View(), "50+") {
+		t.Errorf("the last page was drawn as capped:\n%s", m.View())
 	}
 }
 
