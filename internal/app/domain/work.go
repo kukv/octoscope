@@ -2,6 +2,14 @@ package domain
 
 import "time"
 
+// SearchPage is one page of a search. Total counts every match, including the
+// ones past the last page the service will hand out.
+type SearchPage struct {
+	Items []WorkItem
+	Total int
+	Next  PageCursor
+}
+
 // WorkItem is one card on the Work board.
 type WorkItem struct {
 	Ref     ItemRef

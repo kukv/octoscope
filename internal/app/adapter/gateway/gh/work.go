@@ -44,12 +44,16 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	return toWorkItems(page.Items), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	page, err := g.backend.SearchItems(ctx, query, searchPageSize, "")
+func (g *Gateway) SearchItems(ctx context.Context, query string, after domain.PageCursor) (domain.SearchPage, error) {
+	page, err := g.backend.SearchItems(ctx, query, searchPageSize, string(after))
 	if err != nil {
-		return nil, wrap(err)
+		return domain.SearchPage{}, wrap(err)
 	}
-	return toWorkItems(page.Items), nil
+	out := domain.SearchPage{Items: toWorkItems(page.Items), Total: page.Total}
+	if page.HasNextPage {
+		out.Next = domain.PageCursor(page.EndCursor)
+	}
+	return out, nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {

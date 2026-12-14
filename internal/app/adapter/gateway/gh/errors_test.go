@@ -194,7 +194,7 @@ func TestEveryOverrideKeepsFatalErrorsFatal(t *testing.T) {
 			return g.SubmitReview(t.Context(), domain.ReviewTarget{PullRequest: "pr-id"}, domain.EventApprove, "")
 		}},
 		{"ListWorkSection", func() error { _, err := g.ListWorkSection(context.Background(), domain.SectionYourPRs); return err }},
-		{"SearchItems", func() error { _, err := g.SearchItems(context.Background(), "is:open"); return err }},
+		{"SearchItems", func() error { _, err := g.SearchItems(context.Background(), "is:open", ""); return err }},
 		{"RepoCounts", func() error { _, err := g.RepoCounts(context.Background(), []string{"kukv/octoscope"}); return err }},
 		{"DiscardReview", func() error { return g.DiscardReview(t.Context(), domain.ReviewHandle("review-id")) }},
 		{"DisableAutoMerge", func() error { return g.DisableAutoMerge(t.Context(), domain.PullRequestHandle("pr-id")) }},

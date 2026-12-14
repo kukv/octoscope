@@ -10,12 +10,14 @@ import (
 
 type fakeSearcher struct {
 	searchQuery string
+	after       domain.PageCursor
 	err         error
 }
 
-func (f *fakeSearcher) SearchItems(_ context.Context, query string) ([]domain.WorkItem, error) {
+func (f *fakeSearcher) SearchItems(_ context.Context, query string, after domain.PageCursor) (domain.SearchPage, error) {
 	f.searchQuery = query
-	return nil, f.err
+	f.after = after
+	return domain.SearchPage{}, f.err
 }
 
 func TestSearchItemsReachesTheGitHubLayer(t *testing.T) {
@@ -23,11 +25,11 @@ func TestSearchItemsReachesTheGitHubLayer(t *testing.T) {
 
 	f := &fakeSearcher{}
 	u := &Usecase{search: f}
-	if _, err := u.SearchItems(t.Context(), "is:open is:pr"); err != nil {
+	if _, err := u.SearchItems(t.Context(), "is:open is:pr", "p2"); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
-	if f.searchQuery != "is:open is:pr" {
-		t.Errorf("the query reached the layer as %q", f.searchQuery)
+	if f.searchQuery != "is:open is:pr" || f.after != "p2" {
+		t.Errorf("the search reached the layer as (%q, %q)", f.searchQuery, f.after)
 	}
 }
 

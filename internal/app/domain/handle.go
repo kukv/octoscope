@@ -39,4 +39,7 @@ type (
 	// RunHandle addresses one workflow run. Empty for a check that belongs
 	// to no run, which is nothing to rerun.
 	RunHandle string
+	// PageCursor addresses the page of a search after the one it came with.
+	// Empty means there is no further page.
+	PageCursor string
 )

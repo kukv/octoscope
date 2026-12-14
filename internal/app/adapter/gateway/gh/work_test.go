@@ -101,7 +101,7 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 		return gql.SearchPage{}, nil
 	}})
 
-	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
+	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
@@ -124,11 +124,55 @@ func TestWorkColumnsAndSearchAskForTheSamePageSize(t *testing.T) {
 	if _, err := g.ListWorkSection(context.Background(), domain.SectionAssigned); err != nil {
 		t.Fatalf("ListWorkSection: %v", err)
 	}
-	if _, err := g.SearchItems(context.Background(), "is:open"); err != nil {
+	if _, err := g.SearchItems(context.Background(), "is:open", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if want := []int{50, 50}; !reflect.DeepEqual(sizes, want) {
 		t.Errorf("page sizes = %v, want %v", sizes, want)
+	}
+}
+
+// GitHub hands back an endCursor on the last page too. Passing it on as Next
+// would have the Search tab ask for a page that is not there, forever.
+func TestTheLastPageHasNoNext(t *testing.T) {
+	t.Parallel()
+
+	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, int, string) (gql.SearchPage, error) {
+		return gql.SearchPage{Total: 3, EndCursor: "x", HasNextPage: false}, nil
+	}})
+
+	page, err := g.SearchItems(context.Background(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if page.Next != "" {
+		t.Errorf("Next = %q on the last page, want none", page.Next)
+	}
+}
+
+func TestTheCursorGoesBackToTheBackend(t *testing.T) {
+	t.Parallel()
+
+	var gotAfter string
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, _ string, _ int, after string) (gql.SearchPage, error) {
+		gotAfter = after
+		return gql.SearchPage{
+			Items:       []gql.SearchItem{{Typename: "Issue", Number: 51}},
+			Total:       293,
+			EndCursor:   "next-cursor",
+			HasNextPage: true,
+		}, nil
+	}})
+
+	page, err := g.SearchItems(context.Background(), "is:open", "abc")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if gotAfter != "abc" {
+		t.Errorf("the backend got after = %q, want abc", gotAfter)
+	}
+	if page.Next != "next-cursor" || page.Total != 293 || len(page.Items) != 1 {
+		t.Errorf("page = {Next: %q, Total: %d, %d items}, want {next-cursor, 293, 1}", page.Next, page.Total, len(page.Items))
 	}
 }
 
