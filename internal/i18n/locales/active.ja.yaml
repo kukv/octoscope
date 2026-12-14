@@ -86,8 +86,10 @@ search:
     other: "一致するものがありません"
   result_count:
     other: "{{.Count}} 件"
-  result_count_capped:
-    other: "{{.Count}}+ 件"
+  result_count_partial:
+    other: "{{.Total}} 件中 {{.Shown}} 件"
+  loading_more:
+    other: "続きを読み込み中..."
   # フィルタ名は GitHub の検索構文そのものなので翻訳しない
   # (.claude/rules/tui.md)。
   filter:

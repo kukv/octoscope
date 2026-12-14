@@ -93,30 +93,34 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 	}
 }
 
-// Fifty is the cap the search asks for, so a full page may have been cut
-// short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
+// A page with more behind it says how many GitHub found in all, so "50"
+// does not read as "that is everything". The numbers come from GitHub's
+// answer rather than from a page size the view would have to agree with.
+func TestThePartialCountNamesTheTotal(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, 50))
-	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
+	items := make([]domain.WorkItem, 50)
+	m := New(&fakeSource{})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, _ = m.Update(itemsMsg{gen: m.gen, items: items, total: 1234, next: "p2"})
+	view := m.View()
+	for _, want := range []string{"50 of 1234 results", "50/1234"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is missing:\n%s", want, view)
+		}
 	}
 }
 
-// The capped count is one catalogue string, not a number glued to a word cut
-// out of another one: a catalogue that put the unit first would silently lose
-// it.
-func TestTheCappedCountComesFromOneString(t *testing.T) {
+// The last page has nothing behind it, so its count is exact.
+func TestTheLastPageCountsWhatItHas(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
-	view := m.View()
-	if !strings.Contains(view, "50+") {
-		t.Errorf("the capped count is missing:\n%s", view)
+	view := sized(t, 120, make([]domain.WorkItem, 50)).View()
+	if !strings.Contains(view, "50 results") {
+		t.Errorf("the exact count is missing:\n%s", view)
 	}
-	if strings.Contains(view, "50+  ") {
-		t.Errorf("the capped count has a hole where a word was cut out:\n%s", view)
+	if strings.Contains(view, "50/") || strings.Contains(view, "50+") {
+		t.Errorf("the last page claims there is more:\n%s", view)
 	}
 }
 

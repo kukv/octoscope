@@ -44,10 +44,6 @@ const (
 	// footerHeight is the blank line and the key bar.
 	queryRowHeight = 2
 	footerHeight   = 2
-
-	// searchCap is what one search asks GitHub for. A page of exactly this
-	// many may have been cut short.
-	searchCap = 50
 )
 
 func (m Model) View() string {
@@ -126,24 +122,22 @@ func (m Model) queryRow() string {
 	return layout.Pad(left, room) + count
 }
 
-// countText is what the query row says it found: the exact count, or
-// search.result_count_capped once a full page may have been cut short
-// ("50+ results" is not a real quantity to pluralize on, so it has its own
-// message rather than one built from search.result_count's pieces).
+// countText is what the query row says it found: the exact count once every
+// page is in, and what is shown against GitHub's total while more are left.
 func (m Model) countText() string {
-	if len(m.items) >= searchCap {
-		return i18n.Tf("search.result_count_capped", map[string]any{"Count": searchCap})
+	if m.next != "" {
+		return i18n.Tf("search.result_count_partial", map[string]any{"Shown": len(m.items), "Total": m.total})
 	}
 	return i18n.Tn("search.result_count", len(m.items))
 }
 
 // countBadge is the same count, without the translated words: the result
 // pane already names itself "Results", so repeating "results" there would
-// read as "Results 2 results". "50+" needs no catalog lookup either, since
-// digits and "+" mean the same thing in every language.
+// read as "Results 2 results". "50/1234" needs no catalog lookup either,
+// since digits and "/" mean the same thing in every language.
 func (m Model) countBadge() string {
-	if len(m.items) >= searchCap {
-		return fmt.Sprintf("%d+", searchCap)
+	if m.next != "" {
+		return fmt.Sprintf("%d/%d", len(m.items), m.total)
 	}
 	return strconv.Itoa(len(m.items))
 }
@@ -345,9 +339,18 @@ func (m Model) resultPane() []string {
 		lines = append(lines, theme.Dim().Render(layout.Clip(i18n.T("search.no_results"), width)))
 	default:
 		rows := m.resultRows()
+		// The loading line takes a row from the table, so the pane stays
+		// inside its budget. A pane with one row keeps it for the cursor.
+		loadingMore := m.more && rows > 1
+		if loadingMore {
+			rows--
+		}
 		first := m.resultWindow(rows)
 		for i := first; i < min(first+rows, len(m.items)); i++ {
 			lines = append(lines, m.resultRow(i, width))
+		}
+		if loadingMore {
+			lines = append(lines, layout.Clip(m.spin.View()+" "+i18n.T("search.loading_more"), width))
 		}
 	}
 

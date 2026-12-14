@@ -22,6 +22,12 @@ type fakeSource struct {
 	items    []domain.WorkItem
 	err      error
 
+	// pages, when set, answers each cursor with its own page, and moreErr
+	// fails every page after the first.
+	pages   map[domain.PageCursor]domain.SearchPage
+	moreErr error
+	afters  []domain.PageCursor
+
 	labels    []domain.Label
 	labelRepo string
 	labelErr  error
@@ -30,9 +36,16 @@ type fakeSource struct {
 	authorRepo string
 }
 
-func (f *fakeSource) SearchItems(_ context.Context, query string, _ domain.PageCursor) (domain.SearchPage, error) {
+func (f *fakeSource) SearchItems(_ context.Context, query string, after domain.PageCursor) (domain.SearchPage, error) {
 	f.query = query
 	f.searches++
+	f.afters = append(f.afters, after)
+	if after != "" && f.moreErr != nil {
+		return domain.SearchPage{}, f.moreErr
+	}
+	if f.pages != nil {
+		return f.pages[after], f.err
+	}
 	return domain.SearchPage{Items: f.items, Total: len(f.items)}, f.err
 }
 

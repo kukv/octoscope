@@ -84,14 +84,15 @@ search:
     other: "Results"
   no_results:
     other: "Nothing matched this search"
-  # The result count, under the cap a search asks for. Above the cap,
-  # result_count_capped is shown instead: a full page may have been cut
-  # short, so its count is not a real quantity to pluralize on.
+  # The result count once every page is in. While more are left to fetch,
+  # result_count_partial names what is shown against GitHub's total.
   result_count:
     one: "{{.Count}} result"
     other: "{{.Count}} results"
-  result_count_capped:
-    other: "{{.Count}}+ results"
+  result_count_partial:
+    other: "{{.Shown}} of {{.Total}} results"
+  loading_more:
+    other: "loading more..."
   # A filter's name is GitHub's own search qualifier and is not translated
   # (.claude/rules/tui.md).
   filter:

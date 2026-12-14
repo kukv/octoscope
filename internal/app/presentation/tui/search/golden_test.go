@@ -106,6 +106,18 @@ func TestGolden(t *testing.T) {
 				empty := goldenModel(t, w, nil)
 				record("search_empty", empty.View())
 
+				// A first page with more behind it, the cursor moved onto its
+				// last row so the next page is on its way.
+				more := New(&fakeSource{pages: map[domain.PageCursor]domain.SearchPage{
+					"": {Items: goldenItems(), Total: 120, Next: "p2"},
+				}})
+				more = open(t, more)
+				more, _ = more.Update(windowSize(w))
+				more.fetchedAt = goldenFetchedAt
+				more, _ = press(more, "l")
+				more, _ = press(more, "j")
+				record("search_more", more.View())
+
 				// The cursor is moved to FilterLabel and the fetch resolved
 				// before the window is sized, since a narrow width would
 				// otherwise send j/k to the result pane instead of the

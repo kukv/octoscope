@@ -44,9 +44,23 @@ type FatalMsg struct{ Err error }
 type itemsMsg struct {
 	gen   int
 	items []domain.WorkItem
+	total int
+	next  domain.PageCursor
 }
 
 type errMsg struct {
+	gen int
+	err error
+}
+
+// moreMsg and moreErrMsg answer a request for the page after the ones shown.
+// A failure there is not errMsg's: the rows already shown stay.
+type moreMsg struct {
+	gen  int
+	page domain.SearchPage
+}
+
+type moreErrMsg struct {
 	gen int
 	err error
 }
@@ -109,6 +123,12 @@ type Model struct {
 	items []domain.WorkItem
 	// sel is the cursor into items, drawn by the result pane.
 	sel int
+	// total is how many results GitHub counts for the search, and next where
+	// the page after items starts (empty once there is none). more says that
+	// page has been asked for.
+	total int
+	next  domain.PageCursor
+	more  bool
 
 	pane  pane
 	mode  mode
@@ -202,6 +222,7 @@ func (m Model) startSearch() (Model, tea.Cmd) {
 	m.gen++
 	m.loading = true
 	m.notice = ""
+	m.total, m.next, m.more = 0, "", false
 	return m, runSearch(m.src, m.query(), m.gen)
 }
 
@@ -211,8 +232,48 @@ func runSearch(src searcher, query string, gen int) tea.Cmd {
 		if err != nil {
 			return errMsg{gen: gen, err: err}
 		}
-		return itemsMsg{gen: gen, items: page.Items}
+		return itemsMsg{gen: gen, items: page.Items, total: page.Total, next: page.Next}
 	}
+}
+
+func runMore(src searcher, query string, after domain.PageCursor, gen int) tea.Cmd {
+	return func() tea.Msg {
+		page, err := src.SearchItems(context.Background(), query, after)
+		if err != nil {
+			return moreErrMsg{gen: gen, err: err}
+		}
+		return moreMsg{gen: gen, page: page}
+	}
+}
+
+// maybeMore asks for the next page once the cursor is on the last row, and
+// only if there is one and it has not been asked for already.
+func (m Model) maybeMore() (Model, tea.Cmd) {
+	if m.sel != len(m.items)-1 || m.next == "" || m.more {
+		return m, nil
+	}
+	m.more = true
+	m.notice = ""
+	return m, runMore(m.src, m.query(), m.next, m.gen)
+}
+
+// appendPage adds a page's results after the ones shown, leaving out any
+// already there: a search sorted by update time can move a result onto the
+// next page between two requests.
+func (m Model) appendPage(page domain.SearchPage) Model {
+	shown := make(map[domain.ItemRef]bool, len(m.items))
+	for _, item := range m.items {
+		shown[item.Ref] = true
+	}
+	for _, item := range page.Items {
+		if !shown[item.Ref] {
+			m.items = append(m.items, item)
+			shown[item.Ref] = true
+		}
+	}
+	m.total = page.Total
+	m.next = page.Next
+	return m
 }
 
 func openWeb(open func(url string) error, url string) tea.Cmd {
@@ -291,11 +352,29 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.items = msg.items
+		m.total = msg.total
+		m.next = msg.next
 		m.loading = false
 		m.fetchedAt = time.Now()
 		if m.sel >= len(m.items) {
 			m.sel = max(len(m.items)-1, 0)
 		}
+		return m, nil
+	case moreMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
+		m.more = false
+		return m.appendPage(msg.page), nil
+	case moreErrMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
+		m.more = false
+		if domain.IsFatal(msg.err) {
+			return m, func() tea.Msg { return FatalMsg{Err: msg.err} }
+		}
+		m.notice = msg.err.Error()
 		return m, nil
 	case errMsg:
 		if msg.gen != m.gen {
@@ -452,7 +531,7 @@ func (m Model) handleResultKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		if m.sel < len(m.items)-1 {
 			m.sel++
 		}
-		return m, nil
+		return m.maybeMore()
 	case "k", "up":
 		if m.sel > 0 {
 			m.sel--
