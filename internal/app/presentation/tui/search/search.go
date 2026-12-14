@@ -129,6 +129,10 @@ type Model struct {
 	total int
 	next  domain.PageCursor
 	more  bool
+	// searched is the query the rows on screen came from. A filter changed
+	// with space does not search, so query() can differ from it, and next
+	// only continues this one.
+	searched string
 
 	pane  pane
 	mode  mode
@@ -223,7 +227,8 @@ func (m Model) startSearch() (Model, tea.Cmd) {
 	m.loading = true
 	m.notice = ""
 	m.total, m.next, m.more = 0, "", false
-	return m, runSearch(m.src, m.query(), m.gen)
+	m.searched = m.query()
+	return m, runSearch(m.src, m.searched, m.gen)
 }
 
 func runSearch(src searcher, query string, gen int) tea.Cmd {
@@ -254,7 +259,7 @@ func (m Model) maybeMore() (Model, tea.Cmd) {
 	}
 	m.more = true
 	m.notice = ""
-	return m, runMore(m.src, m.query(), m.next, m.gen)
+	return m, runMore(m.src, m.searched, m.next, m.gen)
 }
 
 // appendPage adds a page's results after the ones shown, leaving out any

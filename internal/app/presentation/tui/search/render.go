@@ -123,9 +123,10 @@ func (m Model) queryRow() string {
 }
 
 // countText is what the query row says it found: the exact count once every
-// page is in, and what is shown against GitHub's total while more are left.
+// match is shown, and what is shown against GitHub's total otherwise -- while
+// more pages are left, and past the 1000 results GitHub will page through.
 func (m Model) countText() string {
-	if m.next != "" {
+	if m.partial() {
 		return i18n.Tf("search.result_count_partial", map[string]any{"Shown": len(m.items), "Total": m.total})
 	}
 	return i18n.Tn("search.result_count", len(m.items))
@@ -136,10 +137,14 @@ func (m Model) countText() string {
 // read as "Results 2 results". "50/1234" needs no catalog lookup either,
 // since digits and "/" mean the same thing in every language.
 func (m Model) countBadge() string {
-	if m.next != "" {
+	if m.partial() {
 		return fmt.Sprintf("%d/%d", len(m.items), m.total)
 	}
 	return strconv.Itoa(len(m.items))
+}
+
+func (m Model) partial() bool {
+	return m.next != "" || m.total > len(m.items)
 }
 
 func (m Model) keyBar() string {

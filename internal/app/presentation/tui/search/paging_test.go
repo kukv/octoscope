@@ -150,3 +150,30 @@ func TestAnItemOnTwoPagesIsShownOnce(t *testing.T) {
 		t.Errorf("items = %d, want 3 with the repeat dropped", len(m.items))
 	}
 }
+
+// space changes a filter without searching, so the rows on screen still
+// belong to the old query. GitHub's cursor is an offset, so sending it with
+// the new query would add the new query's results under the old one's.
+func TestTheNextPageContinuesTheSearchOnScreen(t *testing.T) {
+	t.Parallel()
+
+	src := twoPages()
+	m := onResults(t, src)
+	searched := src.query
+	m, _ = press(m, "h")
+	m = onFilter(t, m, FilterState)
+	m, _ = press(m, "space")
+	if m.query() == searched {
+		t.Fatal("space did not change the query; the test needs a filter that does")
+	}
+	m, _ = press(m, "l")
+	m, cmd := press(m, "j")
+	if cmd == nil {
+		t.Fatal("reaching the last row asked for nothing")
+	}
+	resolve(t, m, cmd)
+
+	if src.query != searched {
+		t.Errorf("the next page was asked for with %q, want the search on screen, %q", src.query, searched)
+	}
+}

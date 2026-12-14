@@ -111,6 +111,22 @@ func TestThePartialCountNamesTheTotal(t *testing.T) {
 	}
 }
 
+// GitHub stops paging at 1000 results but counts every match. Saying "1000
+// results" would read as the whole answer.
+func TestTheCountNamesATotalPastWhatGitHubWillPage(t *testing.T) {
+	t.Parallel()
+
+	m := New(&fakeSource{})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, _ = m.Update(itemsMsg{gen: m.gen, items: make([]domain.WorkItem, 2), total: 5000})
+	view := m.View()
+	for _, want := range []string{"2 of 5000 results", "2/5000"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is missing:\n%s", want, view)
+		}
+	}
+}
+
 // The last page has nothing behind it, so its count is exact.
 func TestTheLastPageCountsWhatItHas(t *testing.T) {
 	t.Parallel()
