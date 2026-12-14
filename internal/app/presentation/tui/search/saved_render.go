@@ -34,8 +34,11 @@ func (m Model) pickerView() string {
 	first := m.pickerWindow(rows)
 	last := min(first+rows, len(m.saved))
 	lines := make([]string, 0, last-first)
+	// Half the box at most, so a long name cannot take the room the queries
+	// need on a narrow terminal. Computed once for all rows.
+	nameCol := min(m.nameColumn(), content/2)
 	for i := first; i < last; i++ {
-		lines = append(lines, m.savedRow(m.saved[i], i, content))
+		lines = append(lines, m.savedRow(m.saved[i], i, content, nameCol))
 	}
 	return theme.Popup().Width(box).Render(strings.Join(lines, "\n"))
 }
@@ -81,8 +84,7 @@ func (m Model) nameColumn() int {
 // savedRow draws one entry: its name, and its query beside it in a dimmer
 // colour if there is room. layout.Clip cuts it to the box instead of
 // leaving lipgloss to wrap it, which would split the row across two lines.
-func (m Model) savedRow(q domain.SavedQuery, i int, width int) string {
-	nameCol := min(m.nameColumn(), width)
+func (m Model) savedRow(q domain.SavedQuery, i int, width, nameCol int) string {
 	line := layout.Clip(q.Name, nameCol)
 	if rest := width - nameCol - 1; rest > 0 {
 		line = layout.Pad(line, nameCol+1) + theme.Dim().Render(layout.Clip(q.Query, rest))

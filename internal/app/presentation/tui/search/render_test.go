@@ -284,3 +284,20 @@ func TestThePickerWindowFollowsTheCursor(t *testing.T) {
 		t.Errorf("the selected row scrolled out of view:\n%s", m.View())
 	}
 }
+
+// A name longer than the box must not push the queries of the other rows out.
+func TestALongSavedNameKeepsTheOtherQueriesVisible(t *testing.T) {
+	t.Parallel()
+
+	for _, width := range []int{120, 40, 24} {
+		m := sized(t, width, nil)
+		m = m.SetSavedQueries([]domain.SavedQuery{
+			{Name: strings.Repeat("n", 80), Query: "is:closed"},
+			{Name: "urgent", Query: "is:open"},
+		})
+		m, _ = press(m, "ctrl+o")
+		if !strings.Contains(m.View(), "is:open") {
+			t.Errorf("width %d: the short row lost its query:\n%s", width, m.View())
+		}
+	}
+}
