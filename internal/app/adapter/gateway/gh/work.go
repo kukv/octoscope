@@ -31,7 +31,7 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	if s < 0 || int(s) >= len(workQueries) {
 		return nil, fmt.Errorf("unknown work section %d", s)
 	}
-	nodes, err := g.backend.SearchItems(ctx, workQuery(s))
+	nodes, err := g.SearchItems(ctx, workQuery(s))
 	if err != nil {
 		return nil, wrap(err)
 	}
