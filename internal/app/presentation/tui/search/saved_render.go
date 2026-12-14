@@ -64,13 +64,28 @@ func (m Model) pickerWindow(rows int) int {
 	return m.pick - rows + 1
 }
 
+// maxNameColumn caps the name column so one long name cannot push every query
+// out of the box.
+const maxNameColumn = 24
+
+// nameColumn is the display width of the name column: the widest saved name,
+// up to maxNameColumn. Japanese counts two columns per character.
+func (m Model) nameColumn() int {
+	w := 0
+	for _, q := range m.saved {
+		w = max(w, ansi.StringWidth(q.Name))
+	}
+	return min(w, maxNameColumn)
+}
+
 // savedRow draws one entry: its name, and its query beside it in a dimmer
 // colour if there is room. layout.Clip cuts it to the box instead of
 // leaving lipgloss to wrap it, which would split the row across two lines.
 func (m Model) savedRow(q domain.SavedQuery, i int, width int) string {
-	line := q.Name
-	if rest := width - ansi.StringWidth(line) - 1; rest > 0 {
-		line += " " + theme.Dim().Render(layout.Clip(q.Query, rest))
+	nameCol := min(m.nameColumn(), width)
+	line := layout.Clip(q.Name, nameCol)
+	if rest := width - nameCol - 1; rest > 0 {
+		line = layout.Pad(line, nameCol+1) + theme.Dim().Render(layout.Clip(q.Query, rest))
 	}
 	if i == m.pick {
 		return theme.SelectedLine(layout.Fill(line, width))
