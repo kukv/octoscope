@@ -284,3 +284,63 @@ func TestThePickerWindowFollowsTheCursor(t *testing.T) {
 		t.Errorf("the selected row scrolled out of view:\n%s", m.View())
 	}
 }
+
+// queryColumn is the display column the query starts at on the picker row
+// that holds it -- measured in columns, since a byte offset would put a row
+// with a Japanese name further right than it is drawn.
+func queryColumn(t *testing.T, view, query string) int {
+	t.Helper()
+	for line := range strings.SplitSeq(ansi.Strip(view), "\n") {
+		if i := strings.Index(line, query); i >= 0 {
+			return ansi.StringWidth(line[:i])
+		}
+	}
+	t.Fatalf("query %q is not on screen:\n%s", query, view)
+	return 0
+}
+
+// Gluing the query straight onto the name starts each query wherever its
+// name ends, so a list of them reads as a ragged edge -- and further off
+// still for a name in full-width characters.
+func TestSavedQueriesStartInOneColumn(t *testing.T) {
+	t.Parallel()
+
+	m := sized(t, 120, nil)
+	m = m.SetSavedQueries([]domain.SavedQuery{
+		{Name: "a", Query: "is:open"},
+		{Name: "自分のPR", Query: "author:kukv"},
+		{Name: "urgent", Query: "label:urgent"},
+	})
+	m, _ = press(m, "ctrl+o")
+	view := m.View()
+	want := queryColumn(t, view, "is:open")
+	for _, q := range []string{"author:kukv", "label:urgent"} {
+		if got := queryColumn(t, view, q); got != want {
+			t.Errorf("%q starts at column %d, want %d (where is:open starts):\n%s", q, got, want, view)
+		}
+	}
+}
+
+// Nothing limits how long a saved name is, so the name column needs a cap:
+// without one, a single long name would push every query out of the box.
+func TestALongSavedNameIsClipped(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("n", 40)
+	m := sized(t, 120, nil)
+	m = m.SetSavedQueries([]domain.SavedQuery{
+		{Name: long, Query: "is:open"},
+		{Name: "a", Query: "author:kukv"},
+	})
+	m, _ = press(m, "ctrl+o")
+	view := m.View()
+	if strings.Contains(view, long) {
+		t.Errorf("the long name was drawn whole:\n%s", view)
+	}
+	if !strings.Contains(view, "…") {
+		t.Errorf("the long name was cut without a mark:\n%s", view)
+	}
+	if got, want := queryColumn(t, view, "author:kukv"), queryColumn(t, view, "is:open"); got != want {
+		t.Errorf("author:kukv starts at column %d, want %d:\n%s", got, want, view)
+	}
+}
