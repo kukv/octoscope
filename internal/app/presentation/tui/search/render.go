@@ -178,7 +178,11 @@ func (m Model) Hints() []string {
 		}
 	}
 	if m.Capturing() {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		hints := []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		if m.mode == modeField && len(m.candidates()) > 0 {
+			hints = append(hints, i18n.T("footer.search.candidates"))
+		}
+		return hints
 	}
 	if m.pane == paneResults {
 		hints := []string{i18n.T("footer.search.move"), i18n.T("footer.search.open")}
@@ -228,61 +232,56 @@ func (m Model) filterPane() []string {
 }
 
 // candidateChips is the chip row for whichever filter the cursor is on, or
-// empty while the cursor is elsewhere, the raw editor is open, nothing has
-// arrived yet for the named repository, or repo: has since changed or been
-// cleared: "no repo:, no candidates" applies to what is drawn as much as to
-// what is fetched, so a cached answer for a repository that is no longer
-// named must not still be on screen.
+// empty while the cursor is elsewhere, the raw editor is open, or there is
+// nothing to offer (see candidates).
 func (m Model) candidateChips() string {
 	if m.mode == modeRaw || m.pane != paneFilters {
 		return ""
 	}
-	repo := m.filters.Value(FilterRepo)
-	switch m.cursor {
-	case FilterLabel:
-		if m.labelCandidatesRepo != repo {
-			return ""
-		}
-		return labelChips(m.labelCandidates, filterPaneWidth)
-	case FilterAuthor:
-		if m.authorCandidatesRepo != repo {
-			return ""
-		}
-		return authorChips(m.authorCandidates, filterPaneWidth)
+	value := m.filters.Value(m.cursor)
+	if m.mode == modeField {
+		value = m.input.Value()
 	}
-	return ""
+	return chips(m.candidates(), value, filterPaneWidth)
 }
 
-// labelChips draws a repository's labels as chips in the colour GitHub gave
-// them, the same "drop whatever does not fit" rule internal/app/presentation/tui/repo's
-// badges() uses for the same reason: a wrapped chip row would push the rest
-// of the pane down by an amount that depends on the repository.
-func labelChips(labels []domain.Label, room int) string {
-	var b strings.Builder
-	for _, l := range labels {
-		text := " " + l.Name + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
-			break
-		}
-		b.WriteString(" " + theme.Badge(l.Color).Render(text))
-		room -= cost
-	}
-	return b.String()
-}
+// chips draws the candidates that fit in room columns, in the colours GitHub
+// gave them, starting far enough along that the one named current is among
+// them. It stays on one row: a wrapped one would push the rest of the pane
+// down by an amount that depends on the repository.
+//
+// The current one is bracketed rather than filled the way a selected row is:
+// a chip has a background of its own, which the fill would not show through.
+func chips(cs []domain.Label, current string, room int) string {
+	const around = 3 // the space before a chip and the column on either side of its name
 
-// authorChips draws logins the same way. A login has no colour of its own;
-// theme.Badge falls back to its muted style for an unusable hex.
-func authorChips(users []string, room int) string {
+	// A name too long for the row is cut rather than left out, so that
+	// walking onto it still shows it.
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = layout.Clip(c.Name, room-around)
+	}
+
+	at := candidateIndex(cs, current)
+	first, used := 0, 0
+	for i := 0; i <= at; i++ {
+		used += ansi.StringWidth(names[i]) + around
+		for ; used > room; first++ {
+			used -= ansi.StringWidth(names[first]) + around
+		}
+	}
+
 	var b strings.Builder
-	for _, u := range users {
-		text := " " + u + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
+	for i := first; i < len(cs); i++ {
+		room -= ansi.StringWidth(names[i]) + around
+		if room < 0 {
 			break
 		}
-		b.WriteString(" " + theme.Badge("").Render(text))
-		room -= cost
+		text := " " + names[i] + " "
+		if i == at {
+			text = "[" + names[i] + "]"
+		}
+		b.WriteString(" " + theme.Badge(cs[i].Color).Render(text))
 	}
 	return b.String()
 }

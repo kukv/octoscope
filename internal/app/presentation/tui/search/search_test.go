@@ -116,6 +116,10 @@ func press(m Model, key string) (Model, tea.Cmd) {
 		return m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	case "backspace":
 		return m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	case "tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	case "shift+tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	case "ctrl+o":
 		return m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 	default:
@@ -1000,6 +1004,148 @@ func TestClearingTheRepoHidesItsStaleCandidates(t *testing.T) {
 	m = onFilter(t, m, FilterLabel)
 	if strings.Contains(m.View(), "bug") {
 		t.Errorf("a stale chip from the since-cleared repo: is still shown:\n%s", m.View())
+	}
+}
+
+// fieldWithCandidates opens the field of id (FilterLabel or FilterAuthor)
+// with its chips on screen.
+func fieldWithCandidates(t *testing.T, src *fakeSource, id FilterID) Model {
+	t.Helper()
+
+	m := New(src)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = open(t, m)
+	m = withRepo(t, m)
+	m = resolveCandidates(t, m, id)
+	m, _ = press(m, "enter")
+	if m.mode != modeField {
+		t.Fatalf("setup: mode = %v, want modeField", m.mode)
+	}
+	return m
+}
+
+func TestAPickedCandidateReachesTheQuery(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		id   FilterID
+		want string
+	}{
+		{"label", FilterLabel, `label:"good first issue"`},
+		{"author", FilterAuthor, "author:octocat"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeSource{
+				labels: []domain.Label{{Name: "good first issue"}, {Name: "bug"}},
+				users:  []string{"octocat", "hubot"},
+			}
+			m := fieldWithCandidates(t, src, tc.id)
+			m, _ = press(m, "tab")
+			m, cmd := press(m, "enter")
+			m = resolve(t, m, cmd)
+
+			if m.mode != modeBrowse {
+				t.Errorf("mode = %v after enter, want modeBrowse", m.mode)
+			}
+			if got := src.query; !strings.Contains(got, tc.want) {
+				t.Errorf("searched for %q, want it to carry %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTabWalksTheCandidates(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		keys []string
+		want string
+	}{
+		{"tab takes the first", []string{"tab"}, "bug"},
+		{"tab again takes the next", []string{"tab", "tab"}, "documentation"},
+		{"tab past the last comes back around", []string{"tab", "tab", "tab", "tab"}, "bug"},
+		{"shift+tab goes back", []string{"tab", "tab", "shift+tab"}, "bug"},
+		{"shift+tab before the first comes back around", []string{"tab", "shift+tab"}, "wontfix"},
+		{"shift+tab from an empty field takes the last", []string{"shift+tab"}, "wontfix"},
+		{"tab replaces what was typed", []string{"x", "y", "tab"}, "bug"},
+		{"typing goes on from the end of the name", []string{"tab", "tab", "!"}, "documentation!"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := fieldWithCandidates(t, &fakeSource{
+				labels: []domain.Label{{Name: "bug"}, {Name: "documentation"}, {Name: "wontfix"}},
+			}, FilterLabel)
+			for _, k := range tc.keys {
+				m, _ = press(m, k)
+			}
+			if got := m.input.Value(); got != tc.want {
+				t.Errorf("the field holds %q after %v, want %q", got, tc.keys, tc.want)
+			}
+		})
+	}
+}
+
+func TestEscapeDropsThePickedCandidate(t *testing.T) {
+	t.Parallel()
+
+	m := fieldWithCandidates(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	m, _ = press(m, "tab")
+	m, _ = press(m, "esc")
+	if got := m.filters.Value(FilterLabel); got != "" {
+		t.Errorf("label = %q after esc, want it left unset", got)
+	}
+}
+
+// The labels of the repository repo: used to name stay cached, so tab has to
+// refuse them for the same reason the pane does not draw them.
+func TestTabIgnoresTheCandidatesOfAnotherRepository(t *testing.T) {
+	t.Parallel()
+
+	m := fieldWithCandidates(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	m, _ = press(m, "esc")
+	m = onFilter(t, m, FilterRepo)
+	m, _ = press(m, "enter")
+	for range "kukv/octoscope" {
+		m, _ = press(m, "backspace")
+	}
+	m, cmd := press(m, "enter")
+	m = resolve(t, m, cmd)
+
+	m = onFilter(t, m, FilterLabel)
+	m, _ = press(m, "enter")
+	m, _ = press(m, "tab")
+	if got := m.input.Value(); got != "" {
+		t.Errorf("tab put %q into the field with no repo: named", got)
+	}
+}
+
+// The key bar is the only place a field's keys are written, and tab does
+// nothing until there are chips to walk.
+func TestTheFieldOffersTabOnlyWithCandidates(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+
+	hint := i18n.T("footer.search.candidates")
+	for _, tc := range []struct {
+		name   string
+		labels []domain.Label
+		want   bool
+	}{
+		{"with candidates", []domain.Label{{Name: "bug"}}, true},
+		{"without", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := fieldWithCandidates(t, &fakeSource{labels: tc.labels}, FilterLabel)
+			m, _ = m.Update(tea.WindowSizeMsg{Width: minPaneWidth, Height: 40})
+			if bar := ansi.Strip(m.keyBar()); strings.Contains(bar, hint) != tc.want {
+				t.Errorf("key bar %q offers %q = %v, want %v", bar, hint, !tc.want, tc.want)
+			}
+		})
 	}
 }
 

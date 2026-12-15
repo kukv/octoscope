@@ -284,3 +284,30 @@ func TestThePickerWindowFollowsTheCursor(t *testing.T) {
 		t.Errorf("the selected row scrolled out of view:\n%s", m.View())
 	}
 }
+
+// A repository offers more labels than the pane is wide, so the chip row has
+// to follow the one in the field: without that, tab would walk onto names
+// nobody can see.
+func TestThePickedChipIsAlwaysDrawn(t *testing.T) {
+	t.Parallel()
+
+	labels := []domain.Label{
+		{Name: "bug"},
+		{Name: "enhancement"},
+		{Name: "documentation"},
+		{Name: "a label whose name is wider than the pane"},
+		{Name: "ドキュメントの誤字や脱字を直すだけの変更"},
+		{Name: "wontfix"},
+	}
+	m := fieldWithCandidates(t, &fakeSource{labels: labels}, FilterLabel)
+	for _, l := range labels {
+		m, _ = press(m, "tab")
+		row := m.candidateChips()
+		if want := "[" + ansi.Truncate(l.Name, 10, ""); !strings.Contains(ansi.Strip(row), want) {
+			t.Errorf("%s: the chip row %q does not mark it", l.Name, ansi.Strip(row))
+		}
+		if got := ansi.StringWidth(row); got > filterPaneWidth {
+			t.Errorf("%s: the chip row is %d columns wide, over %d", l.Name, got, filterPaneWidth)
+		}
+	}
+}

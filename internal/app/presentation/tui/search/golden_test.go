@@ -118,6 +118,17 @@ func TestGolden(t *testing.T) {
 				candidates.fetchedAt = goldenFetchedAt
 				record("search_candidates", candidates.View())
 
+				// The third label does not fit beside the first two, so this
+				// records the chip row having moved along to it. At eighty
+				// columns there is no filter pane to pick in.
+				if w >= minPaneWidth {
+					picking, _ := press(candidates, "enter")
+					for range goldenLabels() {
+						picking, _ = press(picking, "tab")
+					}
+					record("search_picking", picking.View())
+				}
+
 				picker := saveQuery(t, loaded, "urgent", "is:open label:urgent")
 				picker = saveQuery(t, picker, "自分のPR", "author:kukv")
 				picker, _ = press(picker, "ctrl+o")

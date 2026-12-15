@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,6 +267,32 @@ func (m Model) maybeFetchCandidates() (Model, tea.Cmd) {
 		return m, fetchAuthorCandidates(m.src, repo)
 	}
 	return m, nil
+}
+
+// candidates is what the filter under the cursor is offered, or nil once
+// repo: no longer names the repository they were fetched for. An author is a
+// label with no colour, so both are drawn and walked the same way.
+func (m Model) candidates() []domain.Label {
+	repo := m.filters.Value(FilterRepo)
+	switch m.cursor {
+	case FilterLabel:
+		if m.labelCandidatesRepo == repo {
+			return m.labelCandidates
+		}
+	case FilterAuthor:
+		if m.authorCandidatesRepo == repo {
+			authors := make([]domain.Label, len(m.authorCandidates))
+			for i, login := range m.authorCandidates {
+				authors[i].Name = login
+			}
+			return authors
+		}
+	}
+	return nil
+}
+
+func candidateIndex(cs []domain.Label, name string) int {
+	return slices.IndexFunc(cs, func(c domain.Label) bool { return c.Name == name })
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -551,10 +578,33 @@ func (m Model) handleFieldKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.raw = ""
 		m.mode = modeBrowse
 		return m.startSearch()
+	case "tab":
+		return m.pickCandidate(1), nil
+	case "shift+tab":
+		return m.pickCandidate(-1), nil
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
+}
+
+// pickCandidate replaces what the field holds with the candidate step places
+// along from it, coming back around at either end. Text that names no
+// candidate stands outside the list, so either step enters it from its end.
+func (m Model) pickCandidate(step int) Model {
+	cs := m.candidates()
+	if len(cs) == 0 {
+		return m
+	}
+	i := candidateIndex(cs, m.input.Value())
+	if i < 0 && step < 0 {
+		i = 0
+	}
+	m.input.SetValue(cs[(i+step+len(cs))%len(cs)].Name)
+	// SetValue leaves the cursor where it was, which is mid-word once a
+	// longer name replaces a shorter one.
+	m.input.CursorEnd()
+	return m
 }
 
 func (m Model) handleRawKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
