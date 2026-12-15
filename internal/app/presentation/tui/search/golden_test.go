@@ -118,6 +118,19 @@ func TestGolden(t *testing.T) {
 				candidates.fetchedAt = goldenFetchedAt
 				record("search_candidates", candidates.View())
 
+				// The third label does not fit beside the first two, so this
+				// records the row after it has made way for the picked one.
+				// At eighty columns the filter pane folds away and takes the
+				// field with it, which leaves nothing to pick in.
+				picking := candidates
+				if picking.paneCols() > 0 {
+					picking, _ = press(picking, "enter")
+					for range goldenLabels() {
+						picking, _ = press(picking, "tab")
+					}
+				}
+				record("search_picking", picking.View())
+
 				picker := saveQuery(t, loaded, "urgent", "is:open label:urgent")
 				picker = saveQuery(t, picker, "自分のPR", "author:kukv")
 				picker, _ = press(picker, "ctrl+o")

@@ -2,6 +2,7 @@ package search
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -178,7 +179,11 @@ func (m Model) Hints() []string {
 		}
 	}
 	if m.Capturing() {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		hints := []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		if m.mode == modeField && len(m.candidates()) > 0 {
+			hints = append(hints, i18n.T("footer.search.pick"))
+		}
+		return hints
 	}
 	if m.pane == paneResults {
 		hints := []string{i18n.T("footer.search.move"), i18n.T("footer.search.open")}
@@ -227,62 +232,97 @@ func (m Model) filterPane() []string {
 	return lines
 }
 
+// chip is one candidate under the filter pane. A login has no colour of its
+// own; theme.Badge falls back to its muted style for an empty one.
+type chip struct{ name, color string }
+
+// candidates is what the filter under the cursor can be picked from. It is
+// empty until the named repository's answer arrives, and once repo: has since
+// changed or been cleared: "no repo:, no candidates" applies to what is
+// offered as much as to what is fetched, so a cached answer for a repository
+// that is no longer named must not still be on screen.
+func (m Model) candidates() []chip {
+	repo := m.filters.Value(FilterRepo)
+	var chips []chip
+	switch m.cursor {
+	case FilterLabel:
+		if m.labelCandidatesRepo != repo {
+			return nil
+		}
+		for _, l := range m.labelCandidates {
+			chips = append(chips, chip{name: l.Name, color: l.Color})
+		}
+	case FilterAuthor:
+		if m.authorCandidatesRepo != repo {
+			return nil
+		}
+		for _, u := range m.authorCandidates {
+			chips = append(chips, chip{name: u})
+		}
+	}
+	return chips
+}
+
+// pickedChip is the candidate the open field names, whether it was picked or
+// typed, and -1 when it names none.
+func (m Model) pickedChip(chips []chip) int {
+	if m.mode != modeField {
+		return -1
+	}
+	return slices.IndexFunc(chips, func(c chip) bool { return c.name == m.input.Value() })
+}
+
 // candidateChips is the chip row for whichever filter the cursor is on, or
-// empty while the cursor is elsewhere, the raw editor is open, nothing has
-// arrived yet for the named repository, or repo: has since changed or been
-// cleared: "no repo:, no candidates" applies to what is drawn as much as to
-// what is fetched, so a cached answer for a repository that is no longer
-// named must not still be on screen.
+// empty while the raw editor is open or the results have the focus.
 func (m Model) candidateChips() string {
 	if m.mode == modeRaw || m.pane != paneFilters {
 		return ""
 	}
-	repo := m.filters.Value(FilterRepo)
-	switch m.cursor {
-	case FilterLabel:
-		if m.labelCandidatesRepo != repo {
-			return ""
-		}
-		return labelChips(m.labelCandidates, filterPaneWidth)
-	case FilterAuthor:
-		if m.authorCandidatesRepo != repo {
-			return ""
-		}
-		return authorChips(m.authorCandidates, filterPaneWidth)
-	}
-	return ""
+	chips := m.candidates()
+	return chipRow(chips, m.pickedChip(chips), filterPaneWidth)
 }
 
-// labelChips draws a repository's labels as chips in the colour GitHub gave
-// them, the same "drop whatever does not fit" rule internal/app/presentation/tui/repo's
-// badges() uses for the same reason: a wrapped chip row would push the rest
-// of the pane down by an amount that depends on the repository.
-func labelChips(labels []domain.Label, room int) string {
-	var b strings.Builder
-	for _, l := range labels {
-		text := " " + l.Name + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
-			break
-		}
-		b.WriteString(" " + theme.Badge(l.Color).Render(text))
-		room -= cost
-	}
-	return b.String()
-}
+// chipCols is what a chip takes besides its name: the column in front of it,
+// which holds the mark when it is picked, and the space on either side of the
+// name.
+const chipCols = 3
 
-// authorChips draws logins the same way. A login has no colour of its own;
-// theme.Badge falls back to its muted style for an unusable hex.
-func authorChips(users []string, room int) string {
+// chipRow draws the chips that fit in room columns on one row: a wrapped row
+// would push the rest of the pane down by an amount that depends on the
+// repository. Chips to the left of the picked one make way for it when they
+// do not all fit. The first one drawn is cut to room rather than dropped,
+// since otherwise one long name would hide that there is anything to pick.
+//
+// The mark is a character and not a fill: the chip's background is the
+// colour GitHub gave the label, and a selection colour would cover it.
+func chipRow(chips []chip, picked, room int) string {
+	cost := func(c chip) int { return ansi.StringWidth(c.name) + chipCols }
+
+	first := 0
+	if picked >= 0 {
+		first = picked
+		left := room - cost(chips[picked])
+		for first > 0 && cost(chips[first-1]) <= left {
+			first--
+			left -= cost(chips[first])
+		}
+	}
+
 	var b strings.Builder
-	for _, u := range users {
-		text := " " + u + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
+	for i := first; i < len(chips); i++ {
+		c := chips[i]
+		if i == first {
+			c.name = layout.Clip(c.name, room-chipCols)
+		}
+		if cost(c) > room {
 			break
 		}
-		b.WriteString(" " + theme.Badge("").Render(text))
-		room -= cost
+		mark := " "
+		if i == picked {
+			mark = theme.Cursor().Render(">")
+		}
+		b.WriteString(mark + theme.Badge(c.color).Render(" "+c.name+" "))
+		room -= cost(c)
 	}
 	return b.String()
 }

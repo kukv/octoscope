@@ -551,10 +551,34 @@ func (m Model) handleFieldKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.raw = ""
 		m.mode = modeBrowse
 		return m.startSearch()
+	case "tab":
+		return m.pickChip(1), nil
+	case "shift+tab":
+		return m.pickChip(-1), nil
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
+}
+
+// pickChip puts the candidate step places away from the picked one into the
+// field, coming back around at the ends. With nothing picked, it starts from
+// whichever end step enters by.
+func (m Model) pickChip(step int) Model {
+	chips := m.candidates()
+	if len(chips) == 0 {
+		return m
+	}
+	i := m.pickedChip(chips) + step
+	switch {
+	case i < 0:
+		i = len(chips) - 1
+	case i >= len(chips):
+		i = 0
+	}
+	m.input.SetValue(chips[i].name)
+	m.input.CursorEnd()
+	return m
 }
 
 func (m Model) handleRawKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {

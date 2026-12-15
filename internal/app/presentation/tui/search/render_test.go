@@ -284,3 +284,31 @@ func TestThePickerWindowFollowsTheCursor(t *testing.T) {
 		t.Errorf("the selected row scrolled out of view:\n%s", m.View())
 	}
 }
+
+// Labels past the pane's width used to be dropped for good. One that can be
+// picked has to be on screen while it is, whatever its width, and without
+// pushing the result pane's rule out of line.
+func TestThePickedChipIsAlwaysOnScreen(t *testing.T) {
+	t.Parallel()
+
+	labels := []domain.Label{
+		{Name: "bug", Color: "d73a4a"},
+		{Name: "enhancement", Color: "a2eeef"},
+		{Name: "documentation", Color: "0075ca"},
+		{Name: "優先度：とても高いので今すぐ見てほしい", Color: "ff4500"},
+		{Name: "wontfix"},
+	}
+	m := fieldWithCandidates(t, &fakeSource{labels: labels}, FilterLabel)
+	for _, l := range labels {
+		m, _ = press(m, "tab")
+		row := m.candidateChips()
+		// A name too wide for the pane is cut, so only its start is looked for.
+		want := "> " + string([]rune(l.Name)[:3])
+		if plain := ansi.Strip(row); !strings.Contains(plain, want) {
+			t.Errorf("%s is picked but not marked on screen: %q", l.Name, plain)
+		}
+		if w := ansi.StringWidth(row); w > filterPaneWidth {
+			t.Errorf("with %s picked the chips take %d columns, want at most %d", l.Name, w, filterPaneWidth)
+		}
+	}
+}

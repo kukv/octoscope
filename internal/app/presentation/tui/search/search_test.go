@@ -116,6 +116,10 @@ func press(m Model, key string) (Model, tea.Cmd) {
 		return m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	case "backspace":
 		return m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	case "tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	case "shift+tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	case "ctrl+o":
 		return m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 	default:
@@ -1000,6 +1004,175 @@ func TestClearingTheRepoHidesItsStaleCandidates(t *testing.T) {
 	m = onFilter(t, m, FilterLabel)
 	if strings.Contains(m.View(), "bug") {
 		t.Errorf("a stale chip from the since-cleared repo: is still shown:\n%s", m.View())
+	}
+}
+
+// fieldWithCandidates is the field of id left open on a 120-column screen,
+// with what src offers for the named repository already there.
+func fieldWithCandidates(t *testing.T, src *fakeSource, id FilterID) Model {
+	t.Helper()
+
+	m := New(src)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = open(t, m)
+	m = withRepo(t, m)
+	m = resolveCandidates(t, m, id)
+	m, _ = press(m, "enter")
+	if m.mode != modeField {
+		t.Fatalf("setup: mode = %v, want modeField", m.mode)
+	}
+	return m
+}
+
+func TestPickingAChipFillsTheFilter(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name      string
+		id        FilterID
+		value     string
+		qualifier string
+	}{
+		{"label", FilterLabel, "good first issue", `label:"good first issue"`},
+		{"author", FilterAuthor, "hubot", "author:hubot"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeSource{
+				labels: []domain.Label{{Name: "bug"}, {Name: "good first issue"}},
+				users:  []string{"octocat", "hubot"},
+			}
+			m := fieldWithCandidates(t, src, tt.id)
+			m, _ = press(m, "tab")
+			m, _ = press(m, "tab")
+			m, cmd := press(m, "enter")
+			m = resolve(t, m, cmd)
+
+			if got := m.filters.Value(tt.id); got != tt.value {
+				t.Errorf("the filter holds %q, want %q", got, tt.value)
+			}
+			if !strings.Contains(src.query, tt.qualifier) {
+				t.Errorf("searched for %q, want it to carry %q", src.query, tt.qualifier)
+			}
+		})
+	}
+}
+
+func TestPickingWrapsAround(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		keys []string
+		want string
+	}{
+		{"tab past the last", []string{"tab", "tab", "tab", "tab"}, "bug"},
+		{"shift+tab before the first", []string{"tab", "shift+tab"}, "wontfix"},
+		{"shift+tab with nothing picked", []string{"shift+tab"}, "wontfix"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "docs"}, {Name: "wontfix"}}}
+			m := fieldWithCandidates(t, src, FilterLabel)
+			for _, k := range tt.keys {
+				m, _ = press(m, k)
+			}
+			if got := m.input.Value(); got != tt.want {
+				t.Errorf("the field holds %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// What is picked can be typed onto, so the field's cursor has to follow the
+// name it was just given rather than stay where the old text left it.
+func TestTypingAfterPickingGoesOnTheEnd(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "documentation"}}}
+	m := fieldWithCandidates(t, src, FilterLabel)
+	m, _ = press(m, "tab")
+	m, _ = press(m, "tab")
+	m, _ = press(m, "x")
+	if got := m.input.Value(); got != "documentationx" {
+		t.Errorf("the field holds %q, want %q", got, "documentationx")
+	}
+}
+
+func TestEscapeAfterPickingKeepsTheFilter(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{labels: []domain.Label{{Name: "bug"}}}
+	m := fieldWithCandidates(t, src, FilterLabel)
+	m, _ = press(m, "tab")
+	if got := m.input.Value(); got != "bug" {
+		t.Fatalf("setup: the field holds %q, so esc has nothing to undo", got)
+	}
+	m, cmd := press(m, "esc")
+	if got := m.filters.Value(FilterLabel); got != "" {
+		t.Errorf("esc left %q in the filter", got)
+	}
+	if cmd != nil {
+		t.Error("esc started a search")
+	}
+}
+
+// tab with nothing to pick from must not throw away what was typed, and the
+// key bar must not offer it.
+func TestTabWithoutCandidatesChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, id := range []FilterID{FilterOrg, FilterLabel, FilterAuthor} {
+		m := New(&fakeSource{labels: []domain.Label{{Name: "bug"}}, users: []string{"octocat"}})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+		m = open(t, m)
+		m = onFilter(t, m, id)
+		m, _ = press(m, "enter")
+		m = typeInto(m, "ku")
+		for _, k := range []string{"tab", "shift+tab"} {
+			m, _ = press(m, k)
+			if got := m.input.Value(); got != "ku" {
+				t.Errorf("filter %d: %s turned the field into %q", id, k, got)
+			}
+		}
+		if bar := ansi.Strip(m.keyBar()); strings.Contains(bar, i18n.T("footer.search.pick")) {
+			t.Errorf("filter %d: the key bar offers candidates there are none of: %q", id, bar)
+		}
+	}
+}
+
+// The field can be opened faster than GitHub answers.
+func TestCandidatesArrivingWhileTheFieldIsOpenCanBePicked(t *testing.T) {
+	t.Parallel()
+
+	m := New(&fakeSource{labels: []domain.Label{{Name: "bug"}}})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = open(t, m)
+	m = withRepo(t, m)
+	m, fetch := onFilterCmd(t, m, FilterLabel)
+	m, _ = press(m, "enter")
+	m = resolve(t, m, fetch)
+	m, _ = press(m, "tab")
+	if got := m.input.Value(); got != "bug" {
+		t.Errorf("the field holds %q, want %q", got, "bug")
+	}
+}
+
+// The field opens no help, so its bar is the only place the candidate keys
+// are written. A hundred columns is the narrowest the field is drawn at.
+func TestTheFieldsBarNamesTheCandidateKeys(t *testing.T) {
+	i18n.SetLanguage(language.Japanese)
+	t.Cleanup(func() { i18n.SetLanguage(language.English) })
+
+	m := fieldWithCandidates(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: minPaneWidth, Height: 40})
+	bar := ansi.Strip(m.keyBar())
+	for _, want := range []string{"tab/shift+tab:", i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the field's bar %q lacks %q", bar, want)
+		}
 	}
 }
 
