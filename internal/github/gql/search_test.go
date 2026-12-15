@@ -35,10 +35,11 @@ func TestASearchResultParsesIntoSearchItems(t *testing.T) {
 	f := &fake{body: []byte(workJSON)}
 	c := f.client()
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	if !slices.Contains(f.vars[0], S("search", "is:open is:pr review-requested:@me")) {
 		t.Errorf("vars %v carry no search variable for the query given", f.vars[0])
 	}
@@ -71,7 +72,7 @@ func TestSearchItemsReportsAFailure(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte("not json"), nil }}
 
-	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me"); err == nil {
+	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me", ""); err == nil {
 		t.Error("SearchItems accepted a body that is not JSON")
 	}
 }
@@ -90,10 +91,11 @@ func TestStatusCheckContextsWithNoRollupIsEmpty(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(noRollupJSON), nil }}
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	if len(items) != 1 {
 		t.Fatalf("the result holds %d items, want 1", len(items))
 	}
@@ -123,10 +125,11 @@ func TestStatusCheckContextsKeepsEachShapesOwnFields(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(namedJSON), nil }}
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	item := items[0]
 	want := []CheckContext{
 		{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "SUCCESS"},
@@ -173,11 +176,12 @@ func jsonNames(t reflect.Type) []string {
 // TestTheQueryAsksForEveryFieldWeParse ties work.graphql to the structs
 // ListWorkSection unmarshals into. A field the query stops selecting still parses,
 // as a zero value that looks like real data -- an empty title, a draft that
-// is never a draft -- and no other test notices.
+// is never a draft, a first page that claims to be the last -- and no other
+// test notices.
 func TestTheQueryAsksForEveryFieldWeParse(t *testing.T) {
 	t.Parallel()
 
-	names := jsonNames(reflect.TypeOf(SearchItem{}))
+	names := jsonNames(reflect.TypeOf(SearchPage{}))
 	names = append(names, jsonNames(reflect.TypeOf(CheckContext{}))...)
 	if len(names) < 15 {
 		t.Fatalf("walked only %d fields (%v); the walk is not reaching the nested structs", len(names), names)
@@ -264,10 +268,11 @@ func TestSearchItemsParsesARecordedResponse(t *testing.T) {
 
 	c := fileClient(t, "testdata/work_section.json")
 	// The recording was taken with the assigned column's own query.
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	if len(items) == 0 {
 		t.Fatal("no items parsed out of the recording")
 	}
@@ -303,10 +308,11 @@ func TestTheSearchRollupCountsCoverEveryContext(t *testing.T) {
 	t.Parallel()
 
 	c := fileClient(t, "testdata/work_section.json")
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	var sawChecks bool
 	for _, item := range items {
 		r := item.StatusCheckRollup()
@@ -353,10 +359,11 @@ func TestAMergedPullRequestComesBackMerged(t *testing.T) {
 	]}}}`
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(merged), nil }}
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -391,10 +398,11 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 	t.Parallel()
 
 	c := fileClient(t, "testdata/search_items.json")
-	items, err := c.SearchItems(context.Background(), "repo:kukv/octoscope")
+	page, err := c.SearchItems(context.Background(), "repo:kukv/todo-app", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Nodes
 	if len(items) == 0 {
 		t.Fatal("no items parsed out of the recording")
 	}
@@ -405,9 +413,31 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 			t.Errorf("%q has no repo; the row cannot be opened", item.Title)
 		}
 	}
+	// Every later page hangs off these two. A recording of a search that fits
+	// on one page would stop testing that they are read.
+	if !page.PageInfo.HasNextPage || page.PageInfo.EndCursor == "" {
+		t.Errorf("PageInfo = %+v; re-record a search with more than one page", page.PageInfo)
+	}
 	// The recording was taken with no state qualifier, so it holds more than
 	// open ones. A recording that lost that would stop testing the state.
 	if len(states) < 2 {
 		t.Errorf("the recording holds only %v; re-record it over open and closed items", states)
+	}
+}
+
+// Without the cursor, reading on would fetch the first page again.
+func TestSearchItemsAsksForThePageAfterTheCursor(t *testing.T) {
+	t.Parallel()
+
+	if !strings.Contains(querySelections, "after: $after") {
+		t.Fatalf("the search never uses the cursor:\n%s", querySelections)
+	}
+
+	f := &fake{body: []byte(workJSON)}
+	if _, err := f.client().SearchItems(context.Background(), "is:open", "CUR50"); err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if !slices.Contains(f.vars[0], S("after", "CUR50")) {
+		t.Errorf("vars %v do not carry the cursor", f.vars[0])
 	}
 }

@@ -24,7 +24,7 @@ func TestSearchItemsSendsOneSearch(t *testing.T) {
 		return []byte(emptyColumnJSON), nil
 	}
 
-	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me"); err != nil {
+	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 
@@ -58,7 +58,7 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 		return []byte(emptyColumnJSON), nil
 	}
 
-	if _, err := c.SearchItems(context.Background(), "is:pr org:kukv label:renovate"); err != nil {
+	if _, err := c.SearchItems(context.Background(), "is:pr org:kukv label:renovate", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 
@@ -84,7 +84,7 @@ func TestTheSearchStringDoesNotTravelAsQuery(t *testing.T) {
 		got = args
 		return []byte(`{"data":{"results":{"nodes":[]}}}`), nil
 	}
-	if _, err := c.SearchItems(context.Background(), "is:open"); err != nil {
+	if _, err := c.SearchItems(context.Background(), "is:open", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if !slices.Contains(got, "search=is:open") {
@@ -105,7 +105,7 @@ func TestSearchItemsReportsWhatGitHubSaidAboutABadQuery(t *testing.T) {
 	const rejected = `{"data":null,"errors":[{"message":"Invalid search query"}]}`
 	c, _ := newTestClient(rejected, errors.New(`gh api: {"message":"Invalid search query"}`))
 
-	_, err := c.SearchItems(t.Context(), "is:nonsense")
+	_, err := c.SearchItems(t.Context(), "is:nonsense", "")
 	if err == nil {
 		t.Fatal("SearchItems succeeded on a query GitHub rejected")
 	}
@@ -135,7 +135,7 @@ func TestASearchIsAskedAgainAfterATransientFailure(t *testing.T) {
 		return []byte(emptyColumnJSON), nil
 	}
 
-	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me"); err != nil {
+	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if calls != 2 {
@@ -199,12 +199,12 @@ func TestSearchItemsPropagatesRunError(t *testing.T) {
 		return nil, wantErr
 	}
 
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("err = %v, want %v", err, wantErr)
 	}
-	if len(items) != 0 {
-		t.Errorf("the result holds %d items, want 0", len(items))
+	if len(page.Nodes) != 0 {
+		t.Errorf("the result holds %d items, want 0", len(page.Nodes))
 	}
 }
 

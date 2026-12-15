@@ -170,6 +170,7 @@ read, so GitHub Enterprise Server needs `gh`.
 | `tab` | switch PRs / Issues | — | — |
 | `r` | refresh | refresh | refresh |
 | `o` | open in browser | open in browser | — |
+| `m` | read more results (Search) | open the merge popup | — |
 | `d` | open diff | open diff | — |
 | `s` | open checks | open checks | — |
 | `c` | — | comment (`Ctrl+S` send / `Esc` cancel) | comment on this line (`Ctrl+S` send / `Esc` cancel) |
