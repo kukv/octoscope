@@ -56,6 +56,8 @@ type fakeSource struct {
 	saved       []string
 
 	searchItems []domain.WorkItem
+	// searchMore is the page after searchItems; none follows when it is empty.
+	searchMore  []domain.WorkItem
 	searchCalls int
 
 	viewer      string
@@ -63,9 +65,16 @@ type fakeSource struct {
 	viewerAsked bool
 }
 
-func (f *fakeSource) SearchItems(context.Context, string) ([]domain.WorkItem, error) {
+func (f *fakeSource) SearchItems(_ context.Context, _ string, after domain.SearchHandle) (domain.SearchPage, error) {
 	f.searchCalls++
-	return f.searchItems, nil
+	if after != "" {
+		return domain.SearchPage{Items: f.searchMore}, nil
+	}
+	page := domain.SearchPage{Items: f.searchItems}
+	if len(f.searchMore) > 0 {
+		page.Next = "more"
+	}
+	return page, nil
 }
 
 func (f *fakeSource) ListWorkSection(_ context.Context, s domain.WorkSection) ([]domain.WorkItem, error) {
@@ -672,6 +681,25 @@ func TestAMergeRefreshesTheBoardAndTheReposList(t *testing.T) {
 	}
 	if f.prCalls == 0 {
 		t.Error("the Repos list was not refreshed after a merge")
+	}
+}
+
+// The Search tab gets the rest of a list from the keyboard alone, with the
+// filters still holding the cursor: that is where a search leaves it.
+func TestMFetchesTheNextPageOfASearch(t *testing.T) {
+	f := &fakeSource{
+		searchItems: []domain.WorkItem{{Ref: domain.ItemRef{Repo: "kukv/demo", Number: 1}, Title: "on the first page"}},
+		searchMore:  []domain.WorkItem{{Ref: domain.ItemRef{Repo: "kukv/demo", Number: 2}, Title: "on the second page"}},
+	}
+	m := run(t, firstSize(t, f, Options{}), "3")
+	if strings.Contains(content(m), "on the second page") {
+		t.Fatal("precondition: the second page is on screen before m")
+	}
+	m = run(t, m, "m")
+	for _, want := range []string{"on the first page", "on the second page"} {
+		if !strings.Contains(content(m), want) {
+			t.Errorf("%q is not on screen after m:\n%s", want, content(m))
+		}
 	}
 }
 

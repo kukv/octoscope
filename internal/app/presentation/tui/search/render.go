@@ -1,7 +1,6 @@
 package search
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -44,10 +43,6 @@ const (
 	// footerHeight is the blank line and the key bar.
 	queryRowHeight = 2
 	footerHeight   = 2
-
-	// searchCap is what one search asks GitHub for. A page of exactly this
-	// many may have been cut short.
-	searchCap = 50
 )
 
 func (m Model) View() string {
@@ -126,13 +121,19 @@ func (m Model) queryRow() string {
 	return layout.Pad(left, room) + count
 }
 
+// partial says the search matches more than is listed. Both halves are
+// needed: GitHub stops handing out pages at a thousand results, where only
+// the total still says there are more, and the total is its own count, which
+// need not agree with the pages.
+func (m Model) partial() bool { return m.next != "" || m.total > len(m.items) }
+
 // countText is what the query row says it found: the exact count, or
-// search.result_count_capped once a full page may have been cut short
+// search.result_count_capped while there is more than is listed
 // ("50+ results" is not a real quantity to pluralize on, so it has its own
 // message rather than one built from search.result_count's pieces).
 func (m Model) countText() string {
-	if len(m.items) >= searchCap {
-		return i18n.Tf("search.result_count_capped", map[string]any{"Count": searchCap})
+	if m.partial() {
+		return i18n.Tf("search.result_count_capped", map[string]any{"Count": len(m.items)})
 	}
 	return i18n.Tn("search.result_count", len(m.items))
 }
@@ -142,10 +143,11 @@ func (m Model) countText() string {
 // read as "Results 2 results". "50+" needs no catalog lookup either, since
 // digits and "+" mean the same thing in every language.
 func (m Model) countBadge() string {
-	if len(m.items) >= searchCap {
-		return fmt.Sprintf("%d+", searchCap)
+	count := strconv.Itoa(len(m.items))
+	if m.partial() {
+		return count + "+"
 	}
-	return strconv.Itoa(len(m.items))
+	return count
 }
 
 func (m Model) keyBar() string {
@@ -182,6 +184,9 @@ func (m Model) Hints() []string {
 	}
 	if m.pane == paneResults {
 		hints := []string{i18n.T("footer.search.move"), i18n.T("footer.search.open")}
+		if m.canFetchMore() {
+			hints = append(hints, i18n.T("footer.search.more"))
+		}
 		if m.paneCols() > 0 {
 			hints = append(hints, i18n.T("footer.search.back"))
 		}
@@ -198,6 +203,9 @@ func (m Model) Hints() []string {
 		i18n.T("footer.search.field"),
 		i18n.T("footer.search.cycle"),
 		i18n.T("footer.search.edit_field"),
+	}
+	if m.canFetchMore() {
+		hints = append(hints, i18n.T("footer.search.more"))
 	}
 	if m.paneCols() > 0 {
 		hints = append(hints, i18n.T("footer.search.results"))
@@ -336,10 +344,15 @@ func filterLabelID(id FilterID) string {
 func (m Model) resultPane() []string {
 	width := m.resultWidth()
 	heading := theme.Heading().Render(i18n.T("search.results")) + " " + m.countBadge()
+	if m.fetch == fetchMore {
+		// The rows stay: they are still the answer, and the user can go on
+		// reading them while the next page is out.
+		heading += "  " + m.spin.View() + " " + i18n.T("common.loading")
+	}
 	lines := []string{layout.Clip(heading, width)}
 
 	switch {
-	case m.loading:
+	case m.fetch == fetchSearch:
 		lines = append(lines, layout.Clip(m.spin.View()+" "+i18n.T("common.loading"), width))
 	case len(m.items) == 0:
 		lines = append(lines, theme.Dim().Render(layout.Clip(i18n.T("search.no_results"), width)))

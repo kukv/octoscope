@@ -1,0 +1,279 @@
+{
+  "data": {
+    "results": {
+      "issueCount": 91,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": "Y3Vyc29yOjkx"
+      },
+      "nodes": [
+        {
+          "__typename": "PullRequest",
+          "number": 13,
+          "title": "ci: GitHub Actions を導入(CI + セキュリティ検査)",
+          "state": "MERGED",
+          "url": "https://github.com/kukv/koto/pull/13",
+          "isDraft": false,
+          "updatedAt": "2026-08-08T01:31:40Z",
+          "bodyText": "概要\nbright-room/repository-fanout のワークフローを参考に、GitHub Actions を導入する。\n変更内容\n.github/workflows/ci.yml\npull_request トリガーで3ジョブを並列実行:\n\nLint: pnpm exec biome ci\nTypecheck: pnpm typecheck\nTest: pnpm test — vitest を devDependency に追加し、vitest run --passWithNoTests を test スクリプトとして定義。テスト未作成でも成功し、後でテストファイルを置けばそのまま実行される\n\n.github/workflows/security.yml\n参考リポジトリから secrets(gitleaks)・workflow-audit(zizmor)・policy(bright-room 専用)を除外した2ジョブ構成:\n\nhidden-unicode: anti-trojan-source による不可視 Unicode / Trojan Source 検査。プロンプト文字列を扱うため ts/tsx を対象に含め、sql も追加。CLAUDE.md 等の AI ルールファイル検査も維持\nsca: osv-scanner による依存脆弱性検査。脆弱性 DB の後追い更新に対応するため週次 cron でも実行(schedule 時は sca のみ)\n\nosv-scanner.toml\nsca が既存の推移的依存の既知脆弱性5件(hono 4.12.33 ×4、nanoid 3.3.16 ×1)を検出した。修正版(hono 4.12.34 / nanoid 3.3.17、いずれも 2026-08-03 公開)は minimumReleaseAge(7日)により 2026-08-10 までインストール不可のため、2026-08-12 期限付きで ignore を追加。期限切れ後は自動的に再検出されるので、その時点で lockfile を更新して記載を削除する。\nその他\n\nアクションはすべて commit SHA でピン留め(checkout は v7.0.1 に統一)\n最小権限(contents: read)と concurrency による古い実行のキャンセルを設定\n\n検証\n\n本 PR 上で全5チェック(Lint / Typecheck / Test / hidden-unicode / sca)が成功\npnpm exec biome ci / pnpm typecheck / pnpm test はローカルでも実行し成功\nactionlint で workflow YAML の構文検証を通過\n\n🤖 Generated with Claude Code",
+          "reviewDecision": "REVIEW_REQUIRED",
+          "headRefName": "chore/introduce-github-actions",
+          "baseRefName": "main",
+          "additions": 906,
+          "deletions": 2,
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "repository": {
+            "nameWithOwner": "kukv/koto"
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "totalCount": 5,
+                      "checkRunCountsByState": [
+                        {
+                          "state": "ACTION_REQUIRED",
+                          "count": 0
+                        },
+                        {
+                          "state": "CANCELLED",
+                          "count": 0
+                        },
+                        {
+                          "state": "COMPLETED",
+                          "count": 0
+                        },
+                        {
+                          "state": "FAILURE",
+                          "count": 0
+                        },
+                        {
+                          "state": "IN_PROGRESS",
+                          "count": 0
+                        },
+                        {
+                          "state": "NEUTRAL",
+                          "count": 0
+                        },
+                        {
+                          "state": "PENDING",
+                          "count": 0
+                        },
+                        {
+                          "state": "QUEUED",
+                          "count": 0
+                        },
+                        {
+                          "state": "SKIPPED",
+                          "count": 0
+                        },
+                        {
+                          "state": "STALE",
+                          "count": 0
+                        },
+                        {
+                          "state": "STARTUP_FAILURE",
+                          "count": 0
+                        },
+                        {
+                          "state": "SUCCESS",
+                          "count": 5
+                        },
+                        {
+                          "state": "TIMED_OUT",
+                          "count": 0
+                        },
+                        {
+                          "state": "WAITING",
+                          "count": 0
+                        }
+                      ],
+                      "statusContextCountsByState": [
+                        {
+                          "state": "EXPECTED",
+                          "count": 0
+                        },
+                        {
+                          "state": "ERROR",
+                          "count": 0
+                        },
+                        {
+                          "state": "FAILURE",
+                          "count": 0
+                        },
+                        {
+                          "state": "PENDING",
+                          "count": 0
+                        },
+                        {
+                          "state": "SUCCESS",
+                          "count": 0
+                        }
+                      ],
+                      "nodes": [
+                        {
+                          "__typename": "CheckRun",
+                          "name": "lint",
+                          "status": "COMPLETED",
+                          "conclusion": "SUCCESS"
+                        },
+                        {
+                          "__typename": "CheckRun",
+                          "name": "hidden-unicode",
+                          "status": "COMPLETED",
+                          "conclusion": "SUCCESS"
+                        },
+                        {
+                          "__typename": "CheckRun",
+                          "name": "typecheck",
+                          "status": "COMPLETED",
+                          "conclusion": "SUCCESS"
+                        },
+                        {
+                          "__typename": "CheckRun",
+                          "name": "sca",
+                          "status": "COMPLETED",
+                          "conclusion": "SUCCESS"
+                        },
+                        {
+                          "__typename": "CheckRun",
+                          "name": "test",
+                          "status": "COMPLETED",
+                          "conclusion": "SUCCESS"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "__typename": "PullRequest",
+          "number": 12,
+          "title": "Update .gitignore to include additional exclusions",
+          "state": "MERGED",
+          "url": "https://github.com/kukv/koto/pull/12",
+          "isDraft": false,
+          "updatedAt": "2026-08-08T01:15:51Z",
+          "bodyText": "Added various IDE, OS, and log file exclusions to .gitignore.",
+          "reviewDecision": "REVIEW_REQUIRED",
+          "headRefName": "kukv-patch-1",
+          "baseRefName": "main",
+          "additions": 46,
+          "deletions": 2,
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "repository": {
+            "nameWithOwner": "kukv/koto"
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": null
+                }
+              }
+            ]
+          }
+        },
+        {
+          "__typename": "PullRequest",
+          "number": 11,
+          "title": "chore: Biome を導入",
+          "state": "MERGED",
+          "url": "https://github.com/kukv/koto/pull/11",
+          "isDraft": false,
+          "updatedAt": "2026-08-08T01:16:46Z",
+          "bodyText": "概要\nLinter / Formatter として Biome を導入する。\n変更内容\n\n@biomejs/biome 2.5.6 を devDependency に追加(exact バージョン固定。minimumReleaseAge により 2.5.7 ではなく 2.5.6 が解決)\nbiome.json を追加 — bright-room/repository-fanout の設定を踏襲\n\nVCS 連携(.gitignore 尊重)、スペース 2 / lineWidth 100、ダブルクォート\nrecommended ルール + noNonNullAssertion: warn、organizeImports 有効\nfiles.includes のみモノレポ向け apps/**, packages/** から本リポジトリ構成に合わせて src/**/*.ts に変更\n\n\nlint(検査)/ lint:fix(自動修正)スクリプトを追加\n既存コードへフォーマットを適用(全て lineWidth 100 起因の差分。lint エラーはゼロ)\n\n確認\n\npnpm run lint ✅\npnpm run typecheck ✅\n\n🤖 Generated with Claude Code",
+          "reviewDecision": "REVIEW_REQUIRED",
+          "headRefName": "chore/introduce-biome",
+          "baseRefName": "main",
+          "additions": 159,
+          "deletions": 70,
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "repository": {
+            "nameWithOwner": "kukv/koto"
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": null
+                }
+              }
+            ]
+          }
+        },
+        {
+          "__typename": "PullRequest",
+          "number": 10,
+          "title": "chore: CODEOWNERS を追加",
+          "state": "MERGED",
+          "url": "https://github.com/kukv/koto/pull/10",
+          "isDraft": false,
+          "updatedAt": "2026-08-07T20:03:24Z",
+          "bodyText": "概要\n\n.github/CODEOWNERS を追加し、全ファイルのコードオーナーを @kukv に設定\n\n変更内容\n* @kukv\n\nブランチ保護で「Require review from Code Owners」を有効にすると、全 PR で @kukv のレビューが必須になります。\n🤖 Generated with Claude Code",
+          "reviewDecision": "REVIEW_REQUIRED",
+          "headRefName": "chore/add-codeowners",
+          "baseRefName": "main",
+          "additions": 1,
+          "deletions": 0,
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "repository": {
+            "nameWithOwner": "kukv/koto"
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": null
+                }
+              }
+            ]
+          }
+        },
+        {
+          "__typename": "Issue",
+          "number": 9,
+          "title": "Dependency Dashboard",
+          "state": "OPEN",
+          "url": "https://github.com/kukv/koto/issues/9",
+          "updatedAt": "2026-12-01T01:27:53Z",
+          "bodyText": "This issue lists Renovate updates and detected dependencies. Read the Dependency Dashboard docs to learn more.View this repository on the Mend.io Web Portal.\nAwaiting Schedule\nThe following updates are awaiting their schedule. To get an update now, click on a checkbox below.\n\n chore(deps): update dependency zizmor to v1.33.1\n\nPending Status Checks\nThe following updates await pending status checks. To force their creation now, click on a checkbox below.\n\n chore(deps): update postgres docker tag to v19\n\nOpen\nThe following updates have all been created. To force a retry/rebase of any, click on a checkbox below.\n\n chore(deps): pin node.js to v26.14.0\n chore(deps): update pnpm/action-setup digest to 73e4699\n chore(deps): update dependency @biomejs/biome to v2.6.8\n chore(deps): update dependency @types/node to v26.6.6\n chore(deps): update google/osv-scanner-action action to v2.7.1\n chore(deps): update dependency vitest to v5.1.1\n chore(deps): update pnpm to v12.23.0\n chore(deps): lock file maintenance\n Click on this checkbox to rebase all open PRs at once\n\nDetected Dependencies\ndocker-compose (1)\n\ncompose.yaml (1)\n\npostgres 18 → [Updates: 19, 18]\n\n\n\n\ndockerfile (1)\n\ndocker/db/Dockerfile (1)\n\npostgres 18 → [Updates: 19, 18]\n\n\n\n\ngithub-actions (3)\n\n.github/workflows/ci.yml (16)\n\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\npnpm/action-setup v6@0977fd99725f1db4007ccb2928dbb4e90d06cc86 → [Updates: v6]\nactions/setup-node v7.1.0@949feb2413d6458794dcd2491c4babbbce0c15c1\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\npnpm/action-setup v6@0977fd99725f1db4007ccb2928dbb4e90d06cc86 → [Updates: v6]\nactions/setup-node v7.1.0@949feb2413d6458794dcd2491c4babbbce0c15c1\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\npnpm/action-setup v6@0977fd99725f1db4007ccb2928dbb4e90d06cc86 → [Updates: v6]\nactions/setup-node v7.1.0@949feb2413d6458794dcd2491c4babbbce0c15c1\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\npnpm/action-setup v6@0977fd99725f1db4007ccb2928dbb4e90d06cc86 → [Updates: v6]\nactions/setup-node v7.1.0@949feb2413d6458794dcd2491c4babbbce0c15c1\nnode 26\nnode 26\nnode 26\nnode 26\n\n\n.github/workflows/release.yml (4)\n\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\npnpm/action-setup v6@0977fd99725f1db4007ccb2928dbb4e90d06cc86 → [Updates: v6]\nactions/setup-node v7.1.0@949feb2413d6458794dcd2491c4babbbce0c15c1\nnode 26\n\n\n.github/workflows/security.yml (7)\n\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\nkukv/hidden-content-scan v1.0.1@21d0152c2308d6e1f24351e22d4eed2e94c41118\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\ngoogle/osv-scanner-action v2.7.0@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 → [Updates: v2.7.1]\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\nactions/checkout v7.0.1@3d3c42e5aac5ba805825da76410c181273ba90b1\n\n\n\n\nnpm (4)\n\npackage.json (4)\n\n@biomejs/biome 2.6.3 → [Updates: 2.6.8]\nvitest 5.0.5 → [Updates: 5.1.1]\nnode >=24 → [Updates: v26.14.0]\npnpm 12.17.0 → [Updates: 12.23.0]\n\n\npackages/core/package.json (6)\n\npg 8.23.1\n@types/node 26.6.5 → [Updates: 26.6.6]\n@types/pg 8.23.1\ntypescript 7.0.2\nvitest 5.0.5 → [Updates: 5.1.1]\nnode >=24 → [Updates: v26.14.0]\n\n\npackages/mcp-server/package.json (7)\n\n@modelcontextprotocol/sdk 1.32.2\nzod 4.6.7\n@types/node 26.6.5 → [Updates: 26.6.6]\nesbuild 0.28.2\ntypescript 7.0.2\nvitest 5.0.5 → [Updates: 5.1.1]\nnode >=24 → [Updates: v26.14.0]\n\n\npnpm-workspace.yaml (1)\n\nnanoid@3 6.0.2\n\n\n\n\nregex (1)\n\n.github/workflows/security.yml (3)\n\nghcr.io/gitleaks/gitleaks v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\nzizmor 1.32.0 → [Updates: 1.33.1]\nrhysd/actionlint 1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667\n\n\n\n\n\n\n Check this box to trigger a request for Renovate to run again on this repository",
+          "author": {
+            "login": "renovate"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "repository": {
+            "nameWithOwner": "kukv/koto"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,12 +17,12 @@ import (
 // it did not mean to exercise.
 type fakeCrossRepoLister struct {
 	backend
-	searchItems func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchItems func(ctx context.Context, query, after string) (gql.SearchPage, error)
 	repoCounts  func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 
-func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
-	return f.searchItems(ctx, query)
+func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query, after string) (gql.SearchPage, error) {
+	return f.searchItems(ctx, query, after)
 }
 
 func (f fakeCrossRepoLister) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -61,9 +62,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.SectionMentioned); err != nil {
@@ -80,9 +81,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 func TestListWorkSectionRejectsASectionTheBoardDoesNotHave(t *testing.T) {
 	t.Parallel()
 
-	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, string) (gql.SearchPage, error) {
 		t.Error("an unknown section was sent to the backend")
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.WorkSectionCount); err == nil {
@@ -96,16 +97,64 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
-	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
+	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
 		t.Errorf("SearchItems sent %q, want %q", gotQuery, want)
+	}
+}
+
+// What a page hands on as Next is what asks for the page after it, unread and
+// unchanged.
+func TestSearchItemsHandsOnWhereTheSearchContinues(t *testing.T) {
+	t.Parallel()
+
+	var gotAfter []string
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, _, after string) (gql.SearchPage, error) {
+		gotAfter = append(gotAfter, after)
+		return gql.SearchPage{
+			IssueCount: 91,
+			PageInfo:   gql.PageInfo{HasNextPage: true, EndCursor: "cursor-50"},
+			Nodes:      []gql.SearchItem{{Number: 7}},
+		}, nil
+	}})
+
+	page, err := g.SearchItems(context.Background(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if page.Total != 91 || len(page.Items) != 1 || page.Items[0].Ref.Number != 7 {
+		t.Errorf("page = %+v, want #7 of 91", page)
+	}
+	if _, err := g.SearchItems(context.Background(), "is:open", page.Next); err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if want := []string{"", "cursor-50"}; !slices.Equal(gotAfter, want) {
+		t.Errorf("the backend was asked from %q, want %q", gotAfter, want)
+	}
+}
+
+// GitHub names an end cursor on the last page as well. Passing it on would
+// offer a page that does not exist.
+func TestTheLastPageHasNoNext(t *testing.T) {
+	t.Parallel()
+
+	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, string) (gql.SearchPage, error) {
+		return gql.SearchPage{PageInfo: gql.PageInfo{EndCursor: "cursor-91"}}, nil
+	}})
+
+	page, err := g.SearchItems(context.Background(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if page.Next != "" {
+		t.Errorf("next = %q, want none after the last page", page.Next)
 	}
 }
 

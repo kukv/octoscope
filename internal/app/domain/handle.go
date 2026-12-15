@@ -39,4 +39,8 @@ type (
 	// RunHandle addresses one workflow run. Empty for a check that belongs
 	// to no run, which is nothing to rerun.
 	RunHandle string
+	// SearchHandle addresses the rest of one search: what comes after the
+	// page it arrived with. It means nothing to any other query. Empty when
+	// there is nothing more to fetch.
+	SearchHandle string
 )

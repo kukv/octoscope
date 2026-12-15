@@ -26,24 +26,34 @@ func workQuery(s domain.WorkSection) string {
 }
 
 // ListWorkSection fetches one column of the Work board. Its search string is
-// fixed text, not anything the user typed.
+// fixed text, not anything the user typed. A column holds the first page only.
 func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]domain.WorkItem, error) {
 	if s < 0 || int(s) >= len(workQueries) {
 		return nil, fmt.Errorf("unknown work section %d", s)
 	}
-	nodes, err := g.backend.SearchItems(ctx, workQuery(s))
+	page, err := g.backend.SearchItems(ctx, workQuery(s), "")
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toWorkItems(page.Nodes), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+func (g *Gateway) SearchItems(ctx context.Context, query string, after domain.SearchHandle) (domain.SearchPage, error) {
+	page, err := g.backend.SearchItems(ctx, query, string(after))
 	if err != nil {
-		return nil, wrap(err)
+		return domain.SearchPage{}, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toSearchPage(page), nil
+}
+
+// toSearchPage drops the cursor of a last page: GitHub answers with one
+// there too, and Next says there is more to fetch by not being empty.
+func toSearchPage(p gql.SearchPage) domain.SearchPage {
+	page := domain.SearchPage{Items: toWorkItems(p.Nodes), Total: p.IssueCount}
+	if p.PageInfo.HasNextPage {
+		page.Next = domain.SearchHandle(p.PageInfo.EndCursor)
+	}
+	return page
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {

@@ -327,6 +327,8 @@ footer:
       other: "enter:詳細"
     move:
       other: "j/k:移動"
+    more:
+      other: "m:続きを読む"
     back:
       other: "h:フィルタへ"
     refresh:

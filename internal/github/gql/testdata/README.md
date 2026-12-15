@@ -21,6 +21,9 @@ GitHub の返し方が変わったときに気づけることがこの testdata 
 3 件とも公開リポジトリで、本文も読み直した。check を持つ PR は `kukv/todo-app#63`（3 件）だけで、
 件数の読み取りはこのノードで確かめている。
 
+2026-12-16 に `issueCount` と `pageInfo` を選ぶようになったときは録り直していない。
+ノードの形は変わらず、足した 2 つは `search_items.json` と `search_items_next.json` で確かめている。
+
 assigned 列を選んだのは、この列だけが PR と Issue の両方を返すため。PR しか
 返さない列を録ると `toWorkItem` の Issue 側の分岐を一度も通さないテストになる。
 
@@ -250,16 +253,31 @@ jq . /tmp/counts_partial_raw.json > $D/repo_counts_partial.json
 
 ## `search_items.json`
 
-`work.graphql` を利用者のクエリで叩いた実レスポンス。録った日: 2026-09-12、
-対象: `repo:kukv/octoscope`。`is:pr sort:updated-desc` を付けた版は録り直した
-時点で `kukv/octoscope` に開いている PR が 1 つも無く CLOSED / MERGED しか
-入らなかったため、絞り込みを外して録っている（open な Issue が 1 件（#50）
-残っており、これで OPEN / CLOSED / MERGED の 3 状態が揃う。内訳は
-OPEN 1 件 / CLOSED 4 件 / MERGED 45 件）。
+`work.graphql` を利用者のクエリで叩いた実レスポンスの 1 ページ目。録った日:
+2026-12-16、対象: `repo:kukv/koto`（公開リポジトリ。一致は 91 件で、2 ページに分かれる）。
+
+renovate の本文が長く、50 件のままだと 800 KB を超えて人が読めないので、ノードは
+OPEN / CLOSED / MERGED の 3 状態が揃う 5 件（#89〜#85）だけ残した。`issueCount` と
+`pageInfo` は応答のままである。**件数はテストの主張に使わない。**
+
+`kukv/octoscope` から対象を変えたのは、文書が `issueCount` と `pageInfo` を選ぶように
+なって録り直すときに、2 ページに分かれてそれより小さい公開リポジトリを選んだため。
 
 ```bash
-gh api graphql -F query=@internal/github/gql/work.graphql \
-  -f search='repo:kukv/octoscope' | jq . > internal/github/gql/testdata/search_items.json
+D=internal/github/gql/testdata
+gh api graphql -F query=@internal/github/gql/work.graphql -f search='repo:kukv/koto' \
+  | jq '.data.results.nodes |= .[3:8]' > $D/search_items.json
+```
+
+## `search_items_next.json`
+
+同じ検索の 2 ページ目（`hasNextPage: false`）。録った日と対象は `search_items.json` と同じ。
+Issue（#9）が入る 5 件だけ残した。`after` は 1 ページ目の `endCursor` である。
+
+```bash
+gh api graphql -F query=@internal/github/gql/work.graphql -f search='repo:kukv/koto' \
+  -f after="$(jq -r .data.results.pageInfo.endCursor $D/search_items.json)" \
+  | jq '.data.results.nodes |= .[28:33]' > $D/search_items_next.json
 ```
 
 ## `repo_prs.json`

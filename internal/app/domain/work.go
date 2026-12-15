@@ -26,6 +26,16 @@ type WorkItem struct {
 	URL       string
 }
 
+// SearchPage is one page of what a search found.
+type SearchPage struct {
+	Items []WorkItem
+	Next  SearchHandle
+	// Total is how many items match, as the service counts them. It can stay
+	// above what has been fetched even when Next is empty: a service need not
+	// hand out every match.
+	Total int
+}
+
 // WorkSection is one column of the Work board.
 type WorkSection int
 

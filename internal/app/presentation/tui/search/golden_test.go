@@ -103,6 +103,13 @@ func TestGolden(t *testing.T) {
 				editing = typeInto(editing, " author:kukv")
 				record("search_editing", editing.View())
 
+				more := open(t, New(&fakeSource{items: goldenItems(), next: "p2", total: 91}))
+				more, _ = more.Update(windowSize(w))
+				more.fetchedAt = goldenFetchedAt
+				record("search_more", more.View())
+				more, _ = press(more, "m")
+				record("search_more_loading", more.View())
+
 				empty := goldenModel(t, w, nil)
 				record("search_empty", empty.View())
 

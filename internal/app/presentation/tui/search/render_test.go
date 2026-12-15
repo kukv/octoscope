@@ -7,8 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/text/language"
 
 	"github.com/kukv/octoscope/internal/app/domain"
+	"github.com/kukv/octoscope/internal/i18n"
 )
 
 // sized is a model with results in it, at the width the test cares about.
@@ -18,7 +20,7 @@ func sized(t *testing.T, width int, items []domain.WorkItem) Model {
 	m := New(&fakeSource{items: items})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
 	m = next
-	next, _ = m.Update(itemsMsg{gen: m.gen, items: items})
+	next, _ = m.Update(itemsMsg{gen: m.gen, page: domain.SearchPage{Items: items, Total: len(items)}})
 	return next
 }
 
@@ -93,30 +95,68 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 	}
 }
 
-// Fifty is the cap the search asks for, so a full page may have been cut
-// short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
+// What the count claims comes from what GitHub answered, never from how many
+// rows a page happens to hold: the page size is the document's own business.
+func TestTheCountSaysWhenThereIsMore(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, 50))
-	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
+	for name, tc := range map[string]struct {
+		items, total int
+		next         domain.SearchHandle
+		want         string
+	}{
+		"a page follows":                    {50, 91, "p2", "50+ results"},
+		"a short page with one to follow":   {20, 91, "p2", "20+ results"},
+		"exactly a page and nothing after":  {50, 50, "", "50 results"},
+		"two pages and nothing after":       {91, 91, "", "91 results"},
+		"past what GitHub hands out":        {1000, 6838, "", "1000+ results"},
+		"a total that lags behind the page": {50, 50, "p2", "50+ results"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			m := sized(t, 120, nil)
+			m, _ = m.Update(itemsMsg{gen: m.gen, page: domain.SearchPage{
+				Items: make([]domain.WorkItem, tc.items), Next: tc.next, Total: tc.total,
+			}})
+			view := m.View()
+			// The space in front keeps "50 results" from matching "150 results".
+			if !strings.Contains(view, " "+tc.want) {
+				t.Errorf("the query row does not say %q:\n%s", tc.want, view)
+			}
+			badge, _, _ := strings.Cut(tc.want, " ")
+			if got := m.countBadge(); got != badge {
+				t.Errorf("the heading says %q, want %q", got, badge)
+			}
+		})
 	}
 }
 
-// The capped count is one catalogue string, not a number glued to a word cut
-// out of another one: a catalogue that put the unit first would silently lose
-// it.
-func TestTheCappedCountComesFromOneString(t *testing.T) {
-	t.Parallel()
+// Narrow or not, a list with more behind it has to say how to get it. The
+// hint goes once there is nothing left to ask for.
+func TestTheKeyBarOffersMoreOnlyWhenThereIsMore(t *testing.T) {
+	for _, lang := range goldenLanguages {
+		for _, w := range goldenWidths {
+			t.Run(fmt.Sprintf("%s_%d", lang.name, w), func(t *testing.T) {
+				i18n.SetLanguage(lang.tag)
+				t.Cleanup(func() { i18n.SetLanguage(language.English) })
 
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
-	view := m.View()
-	if !strings.Contains(view, "50+") {
-		t.Errorf("the capped count is missing:\n%s", view)
-	}
-	if strings.Contains(view, "50+  ") {
-		t.Errorf("the capped count has a hole where a word was cut out:\n%s", view)
+				src := pagedSource()
+				m := open(t, New(src))
+				m, _ = m.Update(windowSize(w))
+				if !strings.Contains(m.keyBar(), i18n.T("footer.search.more")) {
+					t.Errorf("nothing says how to get the rest:\n%s", m.keyBar())
+				}
+				m, cmd := press(m, "m")
+				if strings.Contains(m.keyBar(), i18n.T("footer.search.more")) {
+					t.Errorf("more is still offered while it is being fetched:\n%s", m.keyBar())
+				}
+				m = resolve(t, m, cmd)
+				if strings.Contains(m.keyBar(), i18n.T("footer.search.more")) {
+					t.Errorf("more is still offered after the last page:\n%s", m.keyBar())
+				}
+			})
+		}
 	}
 }
 
