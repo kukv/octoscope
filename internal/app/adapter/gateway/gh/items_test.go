@@ -36,7 +36,7 @@ type fakeBackend struct {
 	enableAutoMerge func(ctx context.Context, pullRequestID string, method gql.MergeMethod) error
 	searchRepos     func(ctx context.Context, query string, limit int) ([]github.Repository, error)
 	listOwnRepos    func(ctx context.Context, owner string, limit int) ([]github.Repository, error)
-	searchItems     func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchItems     func(ctx context.Context, query, after string) (gql.SearchPage, error)
 	repoCounts      func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 
 	addPRComment       func(ctx context.Context, repo string, number int, body string) error

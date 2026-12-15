@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 // searcher runs one GitHub search. The query is built here and means
 // nothing to the layer below, which only sends it.
 type searcher interface {
-	SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error)
+	SearchItems(ctx context.Context, query string, after domain.SearchCursor) (domain.SearchPage, error)
 }
 
 // candidateSource fills the label and author chips under the filter pane:
@@ -43,7 +44,14 @@ type FatalMsg struct{ Err error }
 
 type itemsMsg struct {
 	gen   int
-	items []domain.WorkItem
+	query string
+	page  domain.SearchPage
+}
+
+// moreItemsMsg carries a page that goes under the results already on show.
+type moreItemsMsg struct {
+	gen  int
+	page domain.SearchPage
 }
 
 type errMsg struct {
@@ -93,6 +101,15 @@ const (
 	modePicker
 )
 
+// phase says what the results are waiting for.
+type phase int
+
+const (
+	phaseIdle phase = iota
+	phaseSearching
+	phaseMore // the page after the rows on show
+)
+
 type Model struct {
 	src Source
 
@@ -107,6 +124,11 @@ type Model struct {
 	cursor FilterID
 
 	items []domain.WorkItem
+	// itemsQuery is the query items came from, and next the cursor to the
+	// page after them. A filter changed since, or a query GitHub rejected,
+	// moves query() on while these rows stay up.
+	itemsQuery string
+	next       domain.SearchCursor
 	// sel is the cursor into items, drawn by the result pane.
 	sel int
 
@@ -116,8 +138,8 @@ type Model struct {
 
 	// gen counts the searches started. An answer that names an older one is
 	// dropped, which is what a query the user has since changed means.
-	gen     int
-	loading bool
+	gen   int
+	phase phase
 
 	// notice is what GitHub said about a query it would not run. The tab
 	// keeps its filters and its last results; the user edits and tries again.
@@ -158,7 +180,7 @@ type Model struct {
 func New(src Source) Model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	return Model{src: src, loading: true, spin: s, open: browser.Open}
+	return Model{src: src, phase: phaseSearching, spin: s, open: browser.Open}
 }
 
 // Capturing says every key belongs to the field or the raw editor while
@@ -200,18 +222,40 @@ func (m Model) Refresh() (Model, tea.Cmd) {
 
 func (m Model) startSearch() (Model, tea.Cmd) {
 	m.gen++
-	m.loading = true
+	m.phase = phaseSearching
 	m.notice = ""
 	return m, runSearch(m.src, m.query(), m.gen)
 }
 
+// maybeFetchMore asks for the next page once the cursor is on the last row.
+// It is called on every move down, the one that has nowhere left to go
+// included, so a page that failed is asked for again by pressing j.
+func (m Model) maybeFetchMore() (Model, tea.Cmd) {
+	if m.phase != phaseIdle || m.next == "" || m.sel < len(m.items)-1 {
+		return m, nil
+	}
+	m.phase = phaseMore
+	m.notice = ""
+	return m, fetchMore(m.src, m.itemsQuery, m.next, m.gen)
+}
+
 func runSearch(src searcher, query string, gen int) tea.Cmd {
 	return func() tea.Msg {
-		items, err := src.SearchItems(context.Background(), query)
+		page, err := src.SearchItems(context.Background(), query, "")
 		if err != nil {
 			return errMsg{gen: gen, err: err}
 		}
-		return itemsMsg{gen: gen, items: items}
+		return itemsMsg{gen: gen, query: query, page: page}
+	}
+}
+
+func fetchMore(src searcher, query string, after domain.SearchCursor, gen int) tea.Cmd {
+	return func() tea.Msg {
+		page, err := src.SearchItems(context.Background(), query, after)
+		if err != nil {
+			return errMsg{gen: gen, err: err}
+		}
+		return moreItemsMsg{gen: gen, page: page}
 	}
 }
 
@@ -290,18 +334,29 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.items = msg.items
-		m.loading = false
+		m.items = msg.page.Items
+		m.itemsQuery = msg.query
+		m.next = msg.page.Next
+		m.phase = phaseIdle
 		m.fetchedAt = time.Now()
 		if m.sel >= len(m.items) {
 			m.sel = max(len(m.items)-1, 0)
 		}
 		return m, nil
+	case moreItemsMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
+		m.items = slices.Concat(m.items, msg.page.Items)
+		m.next = msg.page.Next
+		m.phase = phaseIdle
+		m.fetchedAt = time.Now()
+		return m, nil
 	case errMsg:
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.loading = false
+		m.phase = phaseIdle
 		if domain.IsFatal(msg.err) {
 			return m, func() tea.Msg { return FatalMsg{Err: msg.err} }
 		}
@@ -452,7 +507,7 @@ func (m Model) handleResultKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		if m.sel < len(m.items)-1 {
 			m.sel++
 		}
-		return m, nil
+		return m.maybeFetchMore()
 	case "k", "up":
 		if m.sel > 0 {
 			m.sel--

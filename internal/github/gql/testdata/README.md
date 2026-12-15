@@ -262,6 +262,21 @@ gh api graphql -F query=@internal/github/gql/work.graphql \
   -f search='repo:kukv/octoscope' | jq . > internal/github/gql/testdata/search_items.json
 ```
 
+## `search_page.json`
+
+`work.graphql` に対する実レスポンスのうち、**続きがあるページ**。録った日: 2026-12-16、
+対象: `repo:kukv/octoscope is:issue created:<2026-10-01`（50 件を超える）。
+確かめるのは `pageInfo` の読み取りだけなので、ノードは先頭の 3 件に絞っている。
+
+```bash
+gh api graphql -F query=@internal/github/gql/work.graphql \
+  -f search='repo:kukv/octoscope is:issue created:<2026-10-01' \
+  | jq '.data.results.nodes |= .[0:3]' > internal/github/gql/testdata/search_page.json
+```
+
+`search_items.json` と `work_section.json` は `pageInfo` を選ぶ前に録ったもので、
+どちらのテストも続きの有無を見ない。
+
 ## `repo_prs.json`
 
 `repo_prs.graphql` に対する実レスポンス。録った日: 2026-10-23、対象:

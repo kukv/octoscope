@@ -20,7 +20,12 @@ type fakeSource struct {
 	query    string
 	searches int
 	items    []domain.WorkItem
-	err      error
+	// next is the cursor the first page comes back with, and more what the
+	// page after it holds.
+	next  domain.SearchCursor
+	more  domain.SearchPage
+	after []domain.SearchCursor
+	err   error
 
 	labels    []domain.Label
 	labelRepo string
@@ -30,10 +35,14 @@ type fakeSource struct {
 	authorRepo string
 }
 
-func (f *fakeSource) SearchItems(_ context.Context, query string) ([]domain.WorkItem, error) {
+func (f *fakeSource) SearchItems(_ context.Context, query string, after domain.SearchCursor) (domain.SearchPage, error) {
 	f.query = query
 	f.searches++
-	return f.items, f.err
+	f.after = append(f.after, after)
+	if after != "" {
+		return f.more, f.err
+	}
+	return domain.SearchPage{Items: f.items, Next: f.next}, f.err
 }
 
 func (f *fakeSource) ListLabels(_ context.Context, repo string) ([]domain.Label, error) {
@@ -175,7 +184,7 @@ func TestTheResultsArriveOnTheModel(t *testing.T) {
 	if len(m.items) != 1 || m.items[0].Title != "fix the thing" {
 		t.Errorf("items = %v, want the one the source returned", m.items)
 	}
-	if m.loading {
+	if m.phase != phaseIdle {
 		t.Error("still loading after the answer arrived")
 	}
 }
@@ -195,7 +204,7 @@ func TestARejectedQueryIsReportedOnTheTab(t *testing.T) {
 	if !strings.Contains(m.notice, "Invalid search query") {
 		t.Errorf("notice = %q, want what GitHub said", m.notice)
 	}
-	if m.loading {
+	if m.phase != phaseIdle {
 		t.Error("still loading after the failure arrived")
 	}
 }
@@ -223,7 +232,7 @@ func TestAnOldAnswerIsDropped(t *testing.T) {
 	m := New(src)
 	m.gen = 2
 	m.items = []domain.WorkItem{{Title: "current"}}
-	next, _ := m.Update(itemsMsg{gen: 1, items: []domain.WorkItem{{Title: "stale"}}})
+	next, _ := m.Update(itemsMsg{gen: 1, page: domain.SearchPage{Items: []domain.WorkItem{{Title: "stale"}}}})
 	if next.items[0].Title != "current" {
 		t.Errorf("items = %v, want the stale answer dropped", next.items)
 	}

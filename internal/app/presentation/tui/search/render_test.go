@@ -14,11 +14,16 @@ import (
 // sized is a model with results in it, at the width the test cares about.
 func sized(t *testing.T, width int, items []domain.WorkItem) Model {
 	t.Helper()
+	return sizedPage(t, width, domain.SearchPage{Items: items})
+}
 
-	m := New(&fakeSource{items: items})
+func sizedPage(t *testing.T, width int, page domain.SearchPage) Model {
+	t.Helper()
+
+	m := New(&fakeSource{items: page.Items, next: page.Next})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
 	m = next
-	next, _ = m.Update(itemsMsg{gen: m.gen, items: items})
+	next, _ = m.Update(itemsMsg{gen: m.gen, page: page})
 	return next
 }
 
@@ -93,14 +98,36 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 	}
 }
 
-// Fifty is the cap the search asks for, so a full page may have been cut
-// short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
+// "50" would claim there are exactly fifty when more follow, and "50+" would
+// promise more when there are none. Only GitHub knows which, so the size of
+// the page must not decide it.
+func TestTheCountSaysWhetherMoreFollows(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, 50))
-	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
+	tests := []struct {
+		name   string
+		items  int
+		next   domain.SearchCursor
+		marked string
+	}{
+		{"a full page with more behind it", 50, "c50", "50+"},
+		{"a full page that is everything", 50, "", ""},
+		{"a page of another size with more behind it", 30, "c30", "30+"},
+		{"two pages with more behind them", 100, "c100", "100+"},
+	}
+	for _, tt := range tests {
+		m := sizedPage(t, 120, domain.SearchPage{Items: make([]domain.WorkItem, tt.items), Next: tt.next})
+		for where, text := range map[string]string{"query row": m.countText(), "result heading": m.countBadge()} {
+			if tt.marked == "" {
+				if strings.Contains(text, "+") {
+					t.Errorf("%s: the %s says %q, want no +", tt.name, where, text)
+				}
+				continue
+			}
+			if !strings.Contains(text, tt.marked) {
+				t.Errorf("%s: the %s says %q, want %q", tt.name, where, text, tt.marked)
+			}
+		}
 	}
 }
 
@@ -110,7 +137,7 @@ func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
 func TestTheCappedCountComesFromOneString(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
+	m := sizedPage(t, 120, domain.SearchPage{Items: make([]domain.WorkItem, 50), Next: "c50"})
 	view := m.View()
 	if !strings.Contains(view, "50+") {
 		t.Errorf("the capped count is missing:\n%s", view)

@@ -46,8 +46,8 @@ func (f *scenarioSource) SearchRepos(context.Context, string, int) ([]domain.Rep
 	return f.found, nil
 }
 
-func (f *scenarioSource) SearchItems(context.Context, string) ([]domain.WorkItem, error) {
-	return nil, nil
+func (f *scenarioSource) SearchItems(context.Context, string, domain.SearchCursor) (domain.SearchPage, error) {
+	return domain.SearchPage{}, nil
 }
 
 func (f *scenarioSource) SeedCandidates(context.Context) ([]domain.RepoCandidate, error) {

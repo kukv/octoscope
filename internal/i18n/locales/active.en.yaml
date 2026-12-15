@@ -84,9 +84,9 @@ search:
     other: "Results"
   no_results:
     other: "Nothing matched this search"
-  # The result count, under the cap a search asks for. Above the cap,
-  # result_count_capped is shown instead: a full page may have been cut
-  # short, so its count is not a real quantity to pluralize on.
+  # The result count, once every result has been fetched. While more remain,
+  # result_count_capped is shown instead: how many have been fetched so far
+  # is not a real quantity to pluralize on.
   result_count:
     one: "{{.Count}} result"
     other: "{{.Count}} results"

@@ -118,6 +118,14 @@ func TestGolden(t *testing.T) {
 				candidates.fetchedAt = goldenFetchedAt
 				record("search_candidates", candidates.View())
 
+				more := New(&fakeSource{items: goldenItems(), next: "c2"})
+				more = open(t, more)
+				more.pane = paneResults
+				more, _ = more.Update(windowSize(w))
+				more, _ = press(more, "j")
+				more.fetchedAt = goldenFetchedAt
+				record("search_more", more.View())
+
 				picker := saveQuery(t, loaded, "urgent", "is:open label:urgent")
 				picker = saveQuery(t, picker, "自分のPR", "author:kukv")
 				picker, _ = press(picker, "ctrl+o")

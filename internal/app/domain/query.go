@@ -13,3 +13,9 @@ type SavedQuery struct {
 	Name  string
 	Query string
 }
+
+type SearchPage struct {
+	Items []WorkItem
+	// Next is empty when nothing follows this page.
+	Next SearchCursor
+}

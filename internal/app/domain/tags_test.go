@@ -29,6 +29,7 @@ var exported = []any{
 	domain.RepoCount{},
 	domain.RepoCandidate{},
 	domain.SavedQuery{},
+	domain.SearchPage{},
 	domain.LogLine{},
 	domain.DiffLine{},
 	domain.Hunk{},

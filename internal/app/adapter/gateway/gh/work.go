@@ -31,19 +31,24 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	if s < 0 || int(s) >= len(workQueries) {
 		return nil, fmt.Errorf("unknown work section %d", s)
 	}
-	nodes, err := g.backend.SearchItems(ctx, workQuery(s))
+	page, err := g.backend.SearchItems(ctx, workQuery(s), "")
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toWorkItems(page.Nodes), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+func (g *Gateway) SearchItems(ctx context.Context, query string, after domain.SearchCursor) (domain.SearchPage, error) {
+	found, err := g.backend.SearchItems(ctx, query, string(after))
 	if err != nil {
-		return nil, wrap(err)
+		return domain.SearchPage{}, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	page := domain.SearchPage{Items: toWorkItems(found.Nodes)}
+	// GitHub names an endCursor on the last page too.
+	if found.PageInfo.HasNextPage {
+		page.Next = domain.SearchCursor(found.PageInfo.EndCursor)
+	}
+	return page, nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {

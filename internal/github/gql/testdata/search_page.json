@@ -1,0 +1,93 @@
+{
+  "data": {
+    "results": {
+      "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "Y3Vyc29yOjUw"
+      },
+      "nodes": [
+        {
+          "__typename": "Issue",
+          "number": 200,
+          "title": "Repos / 詳細: 一度取得した一覧と詳細をキャッシュして問い合わせを減らす",
+          "state": "OPEN",
+          "url": "https://github.com/kukv/octoscope/issues/200",
+          "updatedAt": "2026-10-17T20:32:05Z",
+          "bodyText": "概要\n一度取得した一覧や詳細を捨てて、見るたびに GitHub へ問い合わせ直している箇所がある。rate limit の消費と待ち時間の両方に効く。\n\nRepos のサイドバー: selectRow が行を移るたびに一覧を捨てるので、A → B → A と戻ると A をまた取得する\n詳細画面: 開くたびに GetItem を呼ぶ。同じ PR を閉じて開き直しても取り直す\n\n一覧は詳細から戻っても保持されている（取り直すのはレビュー提出・マージの後だけ）ので、対象は上の 2 つ。\n#169（#197）で行の移動に 1 秒の間引きを入れた。キャッシュがあれば、一度見た行は即座に出せて、待つのは初めての行だけになる。\n決めること\n\nどのくらい古くなったら取り直すか（時間、r だけ、裏で更新して差し替え、など）\n書き込み（コメント、ラベル、状態変更、マージ）の後にどのキャッシュを捨てるか\nキャッシュをどの層に置くか（ビューのモデル / usecase）\n\n受け入れ条件\n\n 上の「決めること」を設計に書く\n Repos で一度見た行に戻ったとき、問い合わせずに一覧が出る\n 書き込みの後に古い内容が出続けない\n\n参照\n\ninternal/app/presentation/tui/repo/repo.go（selectRow）\ninternal/app/presentation/tui/root/root.go（openDetail / refreshLists）",
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": [
+              {
+                "name": "Priority: Low",
+                "color": "4169e1"
+              },
+              {
+                "name": "Kind: Enhancement",
+                "color": "89058a"
+              }
+            ]
+          },
+          "repository": {
+            "nameWithOwner": "kukv/octoscope"
+          }
+        },
+        {
+          "__typename": "Issue",
+          "number": 187,
+          "title": "config: 設定ファイルへの同時書き込みで更新が失われうる",
+          "state": "CLOSED",
+          "url": "https://github.com/kukv/octoscope/issues/187",
+          "updatedAt": "2026-09-27T10:29:32Z",
+          "bodyText": "概要\nSaveRepositories と SaveQueries は load → 差し替え → save の read-modify-write で、Store に排他が無い（datasource/datasource.go:57-79）。picker で x を 2 回続けて押すなど、保存が並行すると片方の書き込みが失われる。rename が atomic なので、ファイル自体は壊れない。\n出典: phase4-saved-queries-followups #5\n受け入れ条件\n\n 続けて 2 回保存しても、最後の状態がファイルに残ることをテストで確かめる（直列化など）\n\n参照\n\ninternal/app/adapter/datasource/datasource.go",
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": [
+              {
+                "name": "Priority: Medium",
+                "color": "ffd700"
+              },
+              {
+                "name": "Kind: Bug Fix",
+                "color": "ff0000"
+              }
+            ]
+          },
+          "repository": {
+            "nameWithOwner": "kukv/octoscope"
+          }
+        },
+        {
+          "__typename": "Issue",
+          "number": 186,
+          "title": "Search: 保存クエリの並べ替えと名前の変更ができない",
+          "state": "OPEN",
+          "url": "https://github.com/kukv/octoscope/issues/186",
+          "updatedAt": "2026-11-13T15:14:39Z",
+          "bodyText": "概要\n保存クエリは追加・上書き・削除しかできない。\n出典: phase4-saved-queries-followups #3（仕様に無いのでスコープ外とされた）\n受け入れ条件\n\n picker で保存クエリの名前を変えられ、並べ替えもでき、設定ファイルに反映される\n\n参照\n\ninternal/app/presentation/tui/search/saved.go",
+          "author": {
+            "login": "kukv"
+          },
+          "labels": {
+            "nodes": [
+              {
+                "name": "Priority: Low",
+                "color": "4169e1"
+              },
+              {
+                "name": "Kind: Feature",
+                "color": "00bfff"
+              }
+            ]
+          },
+          "repository": {
+            "nameWithOwner": "kukv/octoscope"
+          }
+        }
+      ]
+    }
+  }
+}

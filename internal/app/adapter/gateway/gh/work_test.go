@@ -16,12 +16,12 @@ import (
 // it did not mean to exercise.
 type fakeCrossRepoLister struct {
 	backend
-	searchItems func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchItems func(ctx context.Context, query, after string) (gql.SearchPage, error)
 	repoCounts  func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 
-func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
-	return f.searchItems(ctx, query)
+func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query, after string) (gql.SearchPage, error) {
+	return f.searchItems(ctx, query, after)
 }
 
 func (f fakeCrossRepoLister) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -61,9 +61,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.SectionMentioned); err != nil {
@@ -80,9 +80,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 func TestListWorkSectionRejectsASectionTheBoardDoesNotHave(t *testing.T) {
 	t.Parallel()
 
-	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, string) (gql.SearchPage, error) {
 		t.Error("an unknown section was sent to the backend")
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.WorkSectionCount); err == nil {
@@ -96,16 +96,63 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
-	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
+	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
 		t.Errorf("SearchItems sent %q, want %q", gotQuery, want)
+	}
+}
+
+func TestSearchItemsSendsTheCursorItWasGiven(t *testing.T) {
+	t.Parallel()
+
+	var got string
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, _, after string) (gql.SearchPage, error) {
+		got = after
+		return gql.SearchPage{}, nil
+	}})
+
+	if _, err := g.SearchItems(context.Background(), "is:pr", "page two"); err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if got != "page two" {
+		t.Errorf("the backend was asked for the page after %q, want the cursor given", got)
+	}
+}
+
+// GitHub answers an endCursor on the last page too. Passing it up would have
+// the Search tab claim there is more, and fetch an empty page to find out.
+func TestSearchItemsNamesANextPageOnlyWhenThereIsOne(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		info gql.PageInfo
+		want domain.SearchCursor
+	}{
+		{"more follows", gql.PageInfo{HasNextPage: true, EndCursor: "c50"}, "c50"},
+		{"the last page", gql.PageInfo{HasNextPage: false, EndCursor: "c50"}, ""},
+	}
+	for _, tt := range tests {
+		g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, string) (gql.SearchPage, error) {
+			return gql.SearchPage{PageInfo: tt.info, Nodes: []gql.SearchItem{{Number: 7}}}, nil
+		}})
+		page, err := g.SearchItems(context.Background(), "is:pr", "")
+		if err != nil {
+			t.Fatalf("%s: SearchItems: %v", tt.name, err)
+		}
+		if page.Next != tt.want {
+			t.Errorf("%s: Next = %q, want %q", tt.name, page.Next, tt.want)
+		}
+		if len(page.Items) != 1 || page.Items[0].Ref.Number != 7 {
+			t.Errorf("%s: Items = %+v, want the one node", tt.name, page.Items)
+		}
 	}
 }
 

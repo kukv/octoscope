@@ -13,10 +13,13 @@ var workQuery string
 
 type workResponse struct {
 	Data struct {
-		Results struct {
-			Nodes []SearchItem `json:"nodes"`
-		} `json:"results"`
+		Results SearchPage `json:"results"`
 	} `json:"data"`
+}
+
+type SearchPage struct {
+	PageInfo PageInfo     `json:"pageInfo"`
+	Nodes    []SearchItem `json:"nodes"`
 }
 
 // SearchItem is one row of a GitHub issue search, as work.graphql selects it.
@@ -99,23 +102,28 @@ type CheckContext struct {
 	State      string `json:"state"`
 }
 
-// SearchItems runs one GitHub issue search and returns what it found. The
-// query is the user's, so a rejected one is an ordinary failure to report
+// SearchItems runs one GitHub issue search and returns one page of what it
+// found: the one after the given endCursor, or the first when after is empty.
+// The query is the user's, so a rejected one is an ordinary failure to report
 // rather than a broken document.
 //
 // There is no partial body worth salvaging, unlike RepoCounts: a search has
 // one result set, and half of one would be read as "that is all there is".
 // The error carries what GitHub said, which is what a user has to act on.
-func (c *Client) SearchItems(ctx context.Context, search string) ([]SearchItem, error) {
-	out, err := c.Read(ctx, workQuery, S("search", search))
+func (c *Client) SearchItems(ctx context.Context, search, after string) (SearchPage, error) {
+	vars := []Var{S("search", search)}
+	if after != "" {
+		vars = append(vars, S("after", after))
+	}
+	out, err := c.Read(ctx, workQuery, vars...)
 	if err != nil {
-		return nil, err
+		return SearchPage{}, err
 	}
 	var resp workResponse
 	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, fmt.Errorf("parse search: %w", err)
+		return SearchPage{}, fmt.Errorf("parse search: %w", err)
 	}
-	return resp.Data.Results.Nodes, nil
+	return resp.Data.Results, nil
 }
 
 func (n SearchItem) StatusCheckRollup() CheckRollup {
