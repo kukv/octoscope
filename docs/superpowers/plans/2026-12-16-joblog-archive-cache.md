@@ -65,7 +65,7 @@ api バックエンドは、1 ジョブのログを開くたびに run 全体の
    - 合計が上限を超えると、最後に使ったのが古いものから消える（`get` も「使った」に数える）
    - 同じキーで 2 回 `put` しても、合計を二重に数えない
 2. **`jobLogLines` と `wholeJobLog` で使う。** `job` に `RunAttempt`（`run_attempt`）、`Client` に
-   `logs logCache` を足す。テスト（`checks_test.go`、届いたリクエストのパスを数える）:
+   `logs logCache` を足す。テスト（同じ `logcache_test.go`、届いたリクエストのパスを数える）:
    - 同じジョブを開き直しても、`failedOnly` を変えても、同じ run の別のジョブを開いても、zip の取得は 1 回。
      1 回目と 2 回目の行は同じ
    - `run_attempt` が変わると取り直し、新しいログが出る

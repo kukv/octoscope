@@ -36,6 +36,10 @@ Task 7 で `cli` バックエンドと `api` バックエンドを実際の GitH
 `internal/gh/api/checks_test.go` の合成 zip（`zipOf` で手作りしたエントリ）
 だけで、実データでの動作は確認できていない。設計 §6 にもこの実測を追記した。
 
+**→ #153 で測り直した（2026-12-16）。** 完了した直後の run の zip には、ステップ別エントリがある。
+時間が経つと消える（4 時間前の run にはもう無かった）。つまりこの経路は新しい run では通っており、
+`failedOnly` も効く。測った値は `docs/superpowers/plans/2026-12-16-joblog-archive-cache.md` にある。
+
 ### 2. したがって `failedOnly` は現在のアーカイブに対して効かない
 
 ステップ別エントリが無い以上、`jobLogLines` は毎回 whole-job フォールバック
@@ -108,12 +112,16 @@ GitHub が per-step エントリ入りのアーカイブを返さない以上、
   （`~/.cache/gh/run-log-<id>-<時刻>.zip`）。**直さなかった理由:** octoscope が
   同じログを繰り返し開く道具になったら見直す。キャッシュの寿命と置き場所という
   新しい決め事が要る。
+  **→ #153 で片付いた。** api の `Client` が、zip とジョブ単体のログをメモリに覚える
+  （`internal/github/api/logcache.go`、合計 128 MiB まで）。ディスクには置かない。
 - **run のログ zip は 1 ジョブ分を読むために run 全体を落とす。** ジョブが
   多い run では無駄が大きい。`actions/jobs/{id}/logs` はステップの境界を
   持たないので、ステップ名を捨てる覚悟が要る取り替えである。**直さなかった
   理由:** 上の実測で per-step 経路そのものが現在の GitHub に対して到達しない
   ことが分かった以上、この無駄を今削っても得るものが小さい。ステップ境界の
   復元方法を決めるときに一緒に見直す。
+  **→ #153 で、zip を使い続けると決めた。** 新しい run の zip にはステップ別エントリがあり、
+  `actions/jobs/{id}/logs` に替えるとステップ名を失う。落とした zip は、同じ run の別のジョブにも使う。
 - **タイムアウトは本文のダウンロードを縛らない。** `internal/gh/api/api.go`
   の `responseTimeout`（16 秒）は `DialContext` / `TLSHandshakeTimeout` /
   `ResponseHeaderTimeout` にしか掛かる（`api.go:81-83`）。ログ zip を落とす
