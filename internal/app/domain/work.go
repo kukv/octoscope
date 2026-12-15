@@ -26,6 +26,13 @@ type WorkItem struct {
 	URL       string
 }
 
+// SearchPage is one page of what a search found. Next only continues the
+// query it came from.
+type SearchPage struct {
+	Items []WorkItem
+	Next  PageCursor
+}
+
 // WorkSection is one column of the Work board.
 type WorkSection int
 

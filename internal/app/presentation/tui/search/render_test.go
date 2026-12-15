@@ -7,8 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/text/language"
 
 	"github.com/kukv/octoscope/internal/app/domain"
+	"github.com/kukv/octoscope/internal/i18n"
 )
 
 // sized is a model with results in it, at the width the test cares about.
@@ -18,7 +20,7 @@ func sized(t *testing.T, width int, items []domain.WorkItem) Model {
 	m := New(&fakeSource{items: items})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
 	m = next
-	next, _ = m.Update(itemsMsg{gen: m.gen, items: items})
+	next, _ = m.Update(itemsMsg{gen: m.gen, page: domain.SearchPage{Items: items}})
 	return next
 }
 
@@ -93,30 +95,52 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 	}
 }
 
-// Fifty is the cap the search asks for, so a full page may have been cut
-// short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
+// Whether there is more is GitHub's to say, not the row count's: a search
+// that matched exactly one page is whole, and a page of any other size may
+// not be.
+func TestTheCountSaysWhetherThereIsMore(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, 50))
-	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
+	tests := []struct {
+		name  string
+		items int
+		next  domain.PageCursor
+		want  string
+	}{
+		{"a full page with more after it", 50, "page-2", "50+ results"},
+		{"a full page that is all there is", 50, "", "50 results"},
+		{"a page of another size with more after it", 30, "page-2", "30+ results"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := onResults(t, &fakeSource{items: numbered(1, tt.items), next: tt.next})
+			query, heading := strings.Split(ansi.Strip(m.View()), "\n")[0], ansi.Strip(m.resultPane()[0])
+			if !strings.HasSuffix(query, " "+tt.want) {
+				t.Errorf("the query row is %q, want it to end in %q", query, tt.want)
+			}
+			if badge := "Results " + strings.TrimSuffix(tt.want, " results"); heading != badge {
+				t.Errorf("the heading is %q, want %q", heading, badge)
+			}
+		})
 	}
 }
 
-// The capped count is one catalogue string, not a number glued to a word cut
-// out of another one: a catalogue that put the unit first would silently lose
-// it.
-func TestTheCappedCountComesFromOneString(t *testing.T) {
-	t.Parallel()
+// At eighty columns the bar drops hints from its tail, and this one is the
+// only thing on screen that says how to get past the first page.
+func TestTheNarrowKeyBarKeepsTheMoreHint(t *testing.T) {
+	for _, lang := range goldenLanguages {
+		t.Run(lang.name, func(t *testing.T) {
+			i18n.SetLanguage(lang.tag)
+			t.Cleanup(func() { i18n.SetLanguage(language.English) })
 
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
-	view := m.View()
-	if !strings.Contains(view, "50+") {
-		t.Errorf("the capped count is missing:\n%s", view)
-	}
-	if strings.Contains(view, "50+  ") {
-		t.Errorf("the capped count has a hole where a word was cut out:\n%s", view)
+			m := onResults(t, &fakeSource{items: numbered(1, 50), next: "page-2"})
+			m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+			if bar := m.keyBar(); !strings.Contains(bar, i18n.T("footer.search.more")) {
+				t.Errorf("the bar does not say how to read more: %q", bar)
+			}
+		})
 	}
 }
 

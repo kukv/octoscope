@@ -26,6 +26,7 @@ var exported = []any{
 	domain.CheckRun{},
 	domain.Checks{},
 	domain.WorkItem{},
+	domain.SearchPage{},
 	domain.RepoCount{},
 	domain.RepoCandidate{},
 	domain.SavedQuery{},

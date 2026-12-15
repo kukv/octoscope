@@ -166,6 +166,7 @@ API は github.com にしか接続しない。`GH_HOST` と `GH_ENTERPRISE_TOKEN
 | `tab` | PR / Issue を切り替え | — | — |
 | `r` | 更新 | 更新 | 取り直す |
 | `o` | ブラウザで開く | ブラウザで開く | — |
+| `m` | 結果の続きを読む（Search） | マージのポップアップを開く | — |
 | `d` | diff を開く | diff を開く | — |
 | `s` | checks を開く | checks を開く | — |
 | `c` | — | コメント（`Ctrl+S` 送信 / `Esc` 中止） | この行にコメント（`Ctrl+S` 送信 / `Esc` 中止） |

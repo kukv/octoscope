@@ -31,19 +31,25 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	if s < 0 || int(s) >= len(workQueries) {
 		return nil, fmt.Errorf("unknown work section %d", s)
 	}
-	nodes, err := g.backend.SearchItems(ctx, workQuery(s))
+	page, err := g.backend.SearchItems(ctx, workQuery(s), "")
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toWorkItems(page.Nodes), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+func (g *Gateway) SearchItems(ctx context.Context, query string, after domain.PageCursor) (domain.SearchPage, error) {
+	page, err := g.backend.SearchItems(ctx, query, string(after))
 	if err != nil {
-		return nil, wrap(err)
+		return domain.SearchPage{}, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	found := domain.SearchPage{Items: toWorkItems(page.Nodes)}
+	// The last page has an end cursor too, and asking past it answers with
+	// nothing: only hasNextPage says there is more.
+	if page.PageInfo.HasNextPage {
+		found.Next = domain.PageCursor(page.PageInfo.EndCursor)
+	}
+	return found, nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {

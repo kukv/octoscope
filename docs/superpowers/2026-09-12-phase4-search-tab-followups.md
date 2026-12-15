@@ -93,6 +93,8 @@ Repos タブは `internal/tui/repo/mouse.go` を持つが、Search タブに同�
 **直さなかった理由:** Work 板から引き継いだ制約で、設計（spec の §1）が
 切り詰めの解消を別の機会に送っている。Search も同じ上限になる。
 
+**→ #178 で片付いた。** 結果ペインの `m` で続きを読む。
+
 ### 3. `searchCap` が `work.graphql` の `first: 50` と黙って結合している
 
 `internal/tui/search/render.go:44` の `searchCap = 50` は、
@@ -104,6 +106,8 @@ Repos タブは `internal/tui/repo/mouse.go` を持つが、Search タブに同�
 一致を保証する定数を置くなら `internal/gh` になる。ドメイン型のパッケージに
 UI の表示都合の定数を置く判断が要り、この局面で決めるより、ページングを
 入れる機会（積み残し 2 番）に一緒に決めるほうが筋が良い。
+
+**→ #178 で片付いた。** `searchCap` を消し、応答の `hasNextPage` で `+` を付けるかを決める。
 
 ### 4. `s` は未割当
 
