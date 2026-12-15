@@ -81,6 +81,8 @@ type Client struct {
 	done       bool
 	current    string
 	currentErr error
+
+	logs logCache
 }
 
 // New returns a client for the repository named by repo ("owner/name"), whose

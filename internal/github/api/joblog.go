@@ -65,14 +65,29 @@ func sanitizeControls(line string) string {
 // archive names neither. An archive that cannot be fetched or read at all is
 // an error rather than a fourth case: gh stops there too, and answering with
 // the job endpoint would hide a failure behind a log with no step names.
+//
+// The archive is worth its size over the job's own endpoint because only it
+// has step names. GitHub takes the per-step entries out some time after the
+// run, so a fresh run's archive has them and an older one's may not.
 func (c *Client) jobLogLines(ctx context.Context, repo string, j job, failedOnly bool) ([]github.LogLine, error) {
-	archive, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/runs/%d/logs", repo, j.RunID), "")
-	if err != nil {
-		return nil, err
+	path := fmt.Sprintf("repos/%s/actions/runs/%d/logs", repo, j.RunID)
+	// A rerun keeps the run's id and replaces what this path answers.
+	key := fmt.Sprintf("%s attempt %d", path, j.RunAttempt)
+	archive, cached := c.logs.get(key)
+	if !cached {
+		var err error
+		if archive, err = c.read(ctx, path, ""); err != nil {
+			return nil, err
+		}
 	}
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, fmt.Errorf("read the run's log archive: %w", err)
+	}
+	// While a rerun is going the answer is an archive with nothing in it. The
+	// real one takes its place when the run is done.
+	if !cached && len(zr.File) > 0 {
+		c.logs.put(key, archive)
 	}
 
 	lines, ok, err := stepLines(zr, j, failedOnly)
@@ -120,10 +135,18 @@ func stepLines(zr *zip.Reader, j job, failedOnly bool) (lines []github.LogLine, 
 
 // wholeJobLog reads the job's own log endpoint, which answers with plain text
 // rather than an archive. There are no step boundaries in it.
+//
+// Only a completed job gets here, and rerunning one makes a job with another
+// id, so what this path answers does not change.
 func (c *Client) wholeJobLog(ctx context.Context, repo string, j job) ([]github.LogLine, error) {
-	body, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/jobs/%d/logs", repo, j.ID), "")
-	if err != nil {
-		return nil, err
+	path := fmt.Sprintf("repos/%s/actions/jobs/%d/logs", repo, j.ID)
+	body, cached := c.logs.get(path)
+	if !cached {
+		var err error
+		if body, err = c.read(ctx, path, ""); err != nil {
+			return nil, err
+		}
+		c.logs.put(path, body)
 	}
 	return logLines(string(body), github.UnknownStep), nil
 }

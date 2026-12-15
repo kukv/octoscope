@@ -26,11 +26,12 @@ func (c *Client) RerunWorkflow(ctx context.Context, repo string, runID int64, sc
 }
 
 // job is one Actions job. Only the fields the log needs are decoded: which run
-// carries the archive, what the zip's directory is named after, and which
-// steps failed.
+// and attempt carry the archive, what the zip's directory is named after, and
+// which steps failed.
 type job struct {
 	ID         int64     `json:"id"`
 	RunID      int64     `json:"run_id"`
+	RunAttempt int       `json:"run_attempt"`
 	Name       string    `json:"name"`
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
