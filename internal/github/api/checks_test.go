@@ -620,3 +620,42 @@ func TestALogEntryPastTheLimitIsRefused(t *testing.T) {
 		t.Errorf("err = %q, want it to name the limit", err)
 	}
 }
+
+// The log pane asks for the failed steps first, so a passing step that cannot
+// be unpacked must not cost the reader the failure. Asking for everything does
+// include that step, and has to say it is missing.
+func TestAnUnreadablePassingStepDoesNotHideTheFailedOne(t *testing.T) {
+	n := limitAnswers(t)
+	c, _ := serveJobLog(t, twoStepJob, zipOf(t, map[string]string{
+		"build/1_Set up job.txt": strings.Repeat("x", n+1),
+		"build/2_Run tests.txt":  "FAIL\n",
+	}))
+
+	lines, err := c.JobLog(context.Background(), "kukv/octoscope", 61, true)
+	if err != nil {
+		t.Fatalf("JobLog with failedOnly: %v", err)
+	}
+	if len(lines) != 1 || lines[0].Text != "FAIL" {
+		t.Errorf("lines = %+v, want the failed step", lines)
+	}
+	if _, err := c.JobLog(context.Background(), "kukv/octoscope", 61, false); err == nil {
+		t.Error("JobLog: want an error when the unreadable step is asked for too")
+	}
+}
+
+// With no per-step entries there is no telling which lines are the failed
+// step's, so asking for the failed steps of a failed job has to show all of
+// them. Showing none would read as a job that failed without a word.
+func TestFailedOnlyShowsTheWholeLogWhenNoStepIsNamed(t *testing.T) {
+	t.Parallel()
+
+	c, _ := serveJobLog(t, twoStepJob, zipOf(t, map[string]string{"0_build.txt": "starting\nFAIL\n"}))
+
+	lines, err := c.JobLog(context.Background(), "kukv/octoscope", 61, true)
+	if err != nil {
+		t.Fatalf("JobLog: %v", err)
+	}
+	if len(lines) != 2 {
+		t.Errorf("lines = %+v, want the whole log", lines)
+	}
+}

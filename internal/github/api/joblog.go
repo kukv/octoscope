@@ -57,7 +57,61 @@ func sanitizeControls(line string) string {
 	return b.String()
 }
 
-// jobLogLines reads the job's log out of the run's archive. GitHub builds one
+// jobLog is everything a finished job printed. It is kept apart by step so
+// that one download answers both for the failed steps alone and for all of it.
+type jobLog struct {
+	// failed is whether the job failed. A log that names no step cannot say so
+	// itself.
+	failed   bool
+	sections []logSection
+}
+
+// logSection is one step's output, or the whole job's when the steps cannot be
+// told apart.
+type logSection struct {
+	failed bool
+	lines  []github.LogLine
+	// err is why this step's output could not be unpacked. It waits here until
+	// the step is asked for: a passing step that cannot be read must not cost
+	// the reader the failed one.
+	err error
+}
+
+// lines is the log as the screen shows it. With failedOnly that is the failed
+// steps alone, and nothing at all for a job that passed.
+func (l jobLog) lines(failedOnly bool) ([]github.LogLine, error) {
+	if failedOnly && !l.failed {
+		return nil, nil
+	}
+	var lines []github.LogLine
+	for _, s := range l.sections {
+		if failedOnly && !s.failed {
+			continue
+		}
+		if s.err != nil {
+			return nil, s.err
+		}
+		lines = append(lines, s.lines...)
+	}
+	return lines, nil
+}
+
+// logLineSize is what one github.LogLine takes besides its text: two string
+// headers and a time.Time.
+const logLineSize = 56
+
+// size is roughly how much memory the log holds on to.
+func (l jobLog) size() int {
+	n := 0
+	for _, s := range l.sections {
+		for _, line := range s.lines {
+			n += logLineSize + len(line.Text)
+		}
+	}
+	return n
+}
+
+// readJobLog reads the job's log out of the run's archive. GitHub builds one
 // zip per run, so a single job's log is a matter of finding its entries in it.
 //
 // The order is the one gh reads in: per-step entries when the archive has any,
@@ -65,57 +119,61 @@ func sanitizeControls(line string) string {
 // archive names neither. An archive that cannot be fetched or read at all is
 // an error rather than a fourth case: gh stops there too, and answering with
 // the job endpoint would hide a failure behind a log with no step names.
-func (c *Client) jobLogLines(ctx context.Context, repo string, j job, failedOnly bool) ([]github.LogLine, error) {
+//
+// The job's own endpoint is the smaller download when a run has many jobs, but
+// it marks no step boundaries. The archive does for the first hours after the
+// run finishes, which is when a failure is most likely to be read.
+func (c *Client) readJobLog(ctx context.Context, repo string, j job) (jobLog, error) {
+	l := jobLog{failed: failed(j.Conclusion)}
 	archive, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/runs/%d/logs", repo, j.RunID), "")
 	if err != nil {
-		return nil, err
+		return jobLog{}, err
 	}
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
-		return nil, fmt.Errorf("read the run's log archive: %w", err)
+		return jobLog{}, fmt.Errorf("read the run's log archive: %w", err)
 	}
 
-	lines, ok, err := stepLines(zr, j, failedOnly)
-	if err != nil {
-		return nil, err
+	if l.sections = stepSections(zr, j); len(l.sections) > 0 {
+		return l, nil
 	}
-	if ok {
-		return lines, nil
-	}
+	var lines []github.LogLine
 	if f := match(zr, wholeJobPattern(j.Name)); f != nil {
-		return readEntry(f, github.UnknownStep)
+		lines, err = readEntry(f, github.UnknownStep)
+	} else {
+		lines, err = c.wholeJobLog(ctx, repo, j)
 	}
-	return c.wholeJobLog(ctx, repo, j)
+	if err != nil {
+		return jobLog{}, err
+	}
+	// Which lines are the failed step's is not known, so asking for the failed
+	// steps gets all of them.
+	l.sections = []logSection{{failed: true, lines: lines}}
+	return l, nil
 }
 
-// stepLines reads one entry per step. ok is false when the archive has no
+// stepSections reads one entry per step. It is empty when the archive has no
 // per-step entry for this job at all, which is the caller's signal to fall
 // back rather than to show an empty log.
-func stepLines(zr *zip.Reader, j job, failedOnly bool) (lines []github.LogLine, ok bool, err error) {
+func stepSections(zr *zip.Reader, j job) []logSection {
 	steps := slices.Clone(j.Steps)
 	slices.SortFunc(steps, func(a, b jobStep) int { return a.Number - b.Number })
 
+	var sections []logSection
 	dir := logFileName(j.Name)
 	for _, s := range steps {
 		f := match(zr, stepPattern(dir, s.Number))
 		if f == nil {
 			continue
 		}
-		ok = true
-		if failedOnly && !failed(s.Conclusion) {
-			continue
-		}
 		// s.Name is GitHub's step name, unsanitized; gh's cli backend gets its
 		// step name through gh's own asciisanitizer, so this call keeps the
 		// two backends showing the same thing for a step name that carries a
 		// control character, the way sanitizeControls already does for Text.
-		entry, entryErr := readEntry(f, sanitizeControls(s.Name))
-		if entryErr != nil {
-			return nil, false, entryErr
-		}
-		lines = append(lines, entry...)
+		lines, err := readEntry(f, sanitizeControls(s.Name))
+		sections = append(sections, logSection{failed: failed(s.Conclusion), lines: lines, err: err})
 	}
-	return lines, ok, nil
+	return sections
 }
 
 // wholeJobLog reads the job's own log endpoint, which answers with plain text

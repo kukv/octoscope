@@ -59,10 +59,15 @@ func failed(conclusion string) bool {
 //
 // A job that has not finished has no log yet, and a passing job has no failed
 // steps: neither is an error, and the second answers with no lines at all.
+//
+// A log read once is remembered, so opening it again asks GitHub for nothing.
 func (c *Client) JobLog(ctx context.Context, repo string, jobID int64, failedOnly bool) ([]github.LogLine, error) {
 	r, err := c.repoPath(repo)
 	if err != nil {
 		return nil, err
+	}
+	if l, ok := c.logs.get(jobID); ok {
+		return l.lines(failedOnly)
 	}
 	body, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/jobs/%d", r, jobID), "")
 	if err != nil {
@@ -78,5 +83,10 @@ func (c *Client) JobLog(ctx context.Context, repo string, jobID int64, failedOnl
 	if failedOnly && !failed(j.Conclusion) {
 		return nil, nil
 	}
-	return c.jobLogLines(ctx, r, j, failedOnly)
+	l, err := c.readJobLog(ctx, r, j)
+	if err != nil {
+		return nil, err
+	}
+	c.logs.put(jobID, l)
+	return l.lines(failedOnly)
 }
