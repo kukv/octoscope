@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 
 	"github.com/kukv/octoscope/internal/app/config"
 	"github.com/kukv/octoscope/internal/app/domain"

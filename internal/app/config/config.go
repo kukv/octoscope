@@ -12,7 +12,7 @@ import (
 	"runtime"
 	"strings"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // Config is the settings file. Every field is optional; the zero Config is
