@@ -81,6 +81,8 @@ type Client struct {
 	done       bool
 	current    string
 	currentErr error
+
+	logs logCache
 }
 
 // New returns a client for the repository named by repo ("owner/name"), whose
@@ -92,6 +94,7 @@ type Client struct {
 func New(dir, repo, token string) *Client {
 	c := &Client{
 		dir: dir, repo: repo, token: token,
+		logs: logCache{limit: logCacheLimit},
 		http: &http.Client{
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,

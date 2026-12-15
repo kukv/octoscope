@@ -59,11 +59,28 @@ func failed(conclusion string) bool {
 //
 // A job that has not finished has no log yet, and a passing job has no failed
 // steps: neither is an error, and the second answers with no lines at all.
+//
+// A finished job's answer is kept (logCache), so opening the same log again
+// asks GitHub nothing. A refusal or a failure is not kept: the next attempt
+// may well have a log to show.
 func (c *Client) JobLog(ctx context.Context, repo string, jobID int64, failedOnly bool) ([]github.LogLine, error) {
 	r, err := c.repoPath(repo)
 	if err != nil {
 		return nil, err
 	}
+	key := logKey{repo: r, jobID: jobID, failedOnly: failedOnly}
+	if lines, ok := c.logs.get(key); ok {
+		return lines, nil
+	}
+	lines, err := c.fetchJobLog(ctx, r, jobID, failedOnly)
+	if err != nil {
+		return nil, err
+	}
+	c.logs.put(key, lines)
+	return lines, nil
+}
+
+func (c *Client) fetchJobLog(ctx context.Context, r string, jobID int64, failedOnly bool) ([]github.LogLine, error) {
 	body, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/jobs/%d", r, jobID), "")
 	if err != nil {
 		return nil, err
