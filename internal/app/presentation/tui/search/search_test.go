@@ -116,6 +116,10 @@ func press(m Model, key string) (Model, tea.Cmd) {
 		return m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	case "backspace":
 		return m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	case "tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	case "shift+tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	case "ctrl+o":
 		return m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 	default:
@@ -779,6 +783,122 @@ func TestTheAuthorsOfTheNamedRepositoryAreOffered(t *testing.T) {
 
 	if !strings.Contains(m.View(), "octocat") {
 		t.Errorf("the repository's authors are not offered:\n%s", m.View())
+	}
+}
+
+// choosing is a model with src's candidates for id on screen and id's field
+// open, which is where tab picks a chip.
+func choosing(t *testing.T, src *fakeSource, id FilterID) Model {
+	t.Helper()
+
+	m := New(src)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = open(t, m)
+	m = withRepo(t, m)
+	m = resolveCandidates(t, m, id)
+	m, _ = press(m, "enter")
+	if m.mode != modeField {
+		t.Fatalf("setup: mode = %v, want modeField", m.mode)
+	}
+	return m
+}
+
+func TestPickingAChipPutsItInTheFilter(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{
+		labels: []domain.Label{{Name: "bug"}, {Name: "good first issue"}},
+		users:  []string{"octocat", "hubot"},
+	}
+	cases := []struct {
+		name string
+		id   FilterID
+		want string
+	}{
+		{"label", FilterLabel, `is:open repo:kukv/octoscope label:"good first issue"`},
+		{"author", FilterAuthor, "is:open repo:kukv/octoscope author:hubot"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := choosing(t, src, c.id)
+			m, _ = press(m, "tab")
+			m, _ = press(m, "tab")
+			m, cmd := press(m, "enter")
+			resolve(t, m, cmd)
+			if src.query != c.want {
+				t.Errorf("searched for %q, want %q", src.query, c.want)
+			}
+		})
+	}
+}
+
+// The chips are walked the way the add-repository dialog's suggestions are:
+// tab on, shift+tab back, stopping at either end.
+func TestTabWalksTheChips(t *testing.T) {
+	t.Parallel()
+
+	labels := []domain.Label{{Name: "bug"}, {Name: "docs"}, {Name: "perf"}}
+	cases := []struct {
+		name string
+		keys []string
+		want string
+	}{
+		{"tab starts at the first", []string{"tab"}, "bug"},
+		{"tab goes on", []string{"tab", "tab"}, "docs"},
+		{"tab stops at the last", []string{"tab", "tab", "tab", "tab"}, "perf"},
+		{"shift+tab goes back", []string{"tab", "tab", "shift+tab"}, "bug"},
+		{"shift+tab stops at the first", []string{"tab", "shift+tab"}, "bug"},
+		{"shift+tab with nothing picked keeps what was typed", []string{"d", "shift+tab"}, "d"},
+		{"tab goes on from a name typed out", []string{"b", "u", "g", "tab"}, "docs"},
+		{"tab replaces a name that is no chip", []string{"x", "tab"}, "bug"},
+		// The field's own cursor has to follow the name in: picking a longer
+		// one after a shorter one would otherwise leave it mid-word.
+		{"typing goes on after the picked name", []string{"tab", "tab", "s"}, "docss"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := choosing(t, &fakeSource{labels: labels}, FilterLabel)
+			for _, k := range c.keys {
+				m, _ = press(m, k)
+			}
+			if got := m.input.Value(); got != c.want {
+				t.Errorf("after %v the field holds %q, want %q", c.keys, got, c.want)
+			}
+		})
+	}
+}
+
+func TestEscapeAfterPickingAChipKeepsTheFilter(t *testing.T) {
+	t.Parallel()
+
+	m := choosing(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	m, _ = press(m, "tab")
+	m, _ = press(m, "esc")
+	if got := m.filters.Value(FilterLabel); got != "" {
+		t.Errorf("label = %q after esc, want it left unset", got)
+	}
+}
+
+// Chips belong to label and author only: the field of another filter must not
+// take a name left over from them, nor offer a key that does nothing.
+func TestTabDoesNothingWithoutChips(t *testing.T) {
+	t.Parallel()
+
+	m := choosing(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	hint := i18n.T("footer.search.candidates")
+	if bar := ansi.Strip(m.keyBar()); !strings.Contains(bar, hint) {
+		t.Errorf("chips on screen: the key bar %q lacks %q", bar, hint)
+	}
+
+	m, _ = press(m, "esc")
+	m = onFilter(t, m, FilterOrg)
+	m, _ = press(m, "enter")
+	m, _ = press(m, "tab")
+	if got := m.input.Value(); got != "" {
+		t.Errorf("tab put %q into org:", got)
+	}
+	if bar := ansi.Strip(m.keyBar()); strings.Contains(bar, hint) {
+		t.Errorf("no chips on screen: the key bar %q offers %q", bar, hint)
 	}
 }
 

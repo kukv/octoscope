@@ -40,6 +40,10 @@ const (
 	// one column once its own SetWidth is added to a row built around it.
 	cursorCol = 1
 
+	// chipPadding is what a chip takes besides its name: the space that
+	// separates it from the one before, and one column either side of the name.
+	chipPadding = 3
+
 	// queryRowHeight is the query line and the blank line under it;
 	// footerHeight is the blank line and the key bar.
 	queryRowHeight = 2
@@ -166,8 +170,9 @@ func (m Model) keyBarHelp() string {
 //
 // While a field or the raw editor is open, every other key types into it
 // (.claude/rules/tui.md: mode, not a bool, decides what is drawn), so the
-// bar names only the way out and the way to confirm. esc leads because
-// FitKeyBar never drops the first hint: it is the only way out.
+// bar names only the way out, the way to confirm and, where there are chips,
+// the way to pick one. esc leads because FitKeyBar never drops the first
+// hint: it is the only way out.
 func (m Model) Hints() []string {
 	if m.mode == modePicker {
 		return []string{
@@ -178,7 +183,11 @@ func (m Model) Hints() []string {
 		}
 	}
 	if m.Capturing() {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		hints := []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		if m.mode == modeField && len(m.candidates()) > 0 {
+			hints = append(hints, i18n.T("footer.search.candidates"))
+		}
+		return hints
 	}
 	if m.pane == paneResults {
 		hints := []string{i18n.T("footer.search.move"), i18n.T("footer.search.open")}
@@ -228,64 +237,55 @@ func (m Model) filterPane() []string {
 }
 
 // candidateChips is the chip row for whichever filter the cursor is on, or
-// empty while the cursor is elsewhere, the raw editor is open, nothing has
-// arrived yet for the named repository, or repo: has since changed or been
-// cleared: "no repo:, no candidates" applies to what is drawn as much as to
-// what is fetched, so a cached answer for a repository that is no longer
-// named must not still be on screen.
+// empty while the raw editor is open or there is nothing to offer.
 func (m Model) candidateChips() string {
 	if m.mode == modeRaw || m.pane != paneFilters {
 		return ""
 	}
-	repo := m.filters.Value(FilterRepo)
-	switch m.cursor {
-	case FilterLabel:
-		if m.labelCandidatesRepo != repo {
-			return ""
-		}
-		return labelChips(m.labelCandidates, filterPaneWidth)
-	case FilterAuthor:
-		if m.authorCandidatesRepo != repo {
-			return ""
-		}
-		return authorChips(m.authorCandidates, filterPaneWidth)
-	}
-	return ""
+	chips := m.candidates()
+	return chipRow(chips, m.picked(chips), filterPaneWidth)
 }
 
-// labelChips draws a repository's labels as chips in the colour GitHub gave
-// them, the same "drop whatever does not fit" rule internal/app/presentation/tui/repo's
-// badges() uses for the same reason: a wrapped chip row would push the rest
-// of the pane down by an amount that depends on the repository.
-func labelChips(labels []domain.Label, room int) string {
+// chipRow draws the chips that fit in room columns, in the colours GitHub
+// gave them, scrolled so that the picked one (-1 for none) is among them. It
+// stays on one line: a wrapped row would push the rest of the pane down by an
+// amount that depends on the repository. A chip that would be cut in half is
+// left out, except the first, which is clipped instead: a name longer than
+// the pane would otherwise never be drawn, picked or not.
+func chipRow(chips []chip, picked, room int) string {
 	var b strings.Builder
-	for _, l := range labels {
-		text := " " + l.Name + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
+	for i := chipWindow(chips, picked, room); i < len(chips); i++ {
+		if b.Len() > 0 && chipWidth(chips[i]) > room {
 			break
 		}
-		b.WriteString(" " + theme.Badge(l.Color).Render(text))
-		room -= cost
+		// A label brings its own background, so the selection background
+		// would not show on it. Brackets take the columns of the padding.
+		left, right := " ", " "
+		if i == picked {
+			left, right = "[", "]"
+		}
+		name := layout.Clip(chips[i].name, room-chipPadding)
+		b.WriteString(" " + theme.Badge(chips[i].color).Render(left+name+right))
+		room -= chipWidth(chips[i])
 	}
 	return b.String()
 }
 
-// authorChips draws logins the same way. A login has no colour of its own;
-// theme.Badge falls back to its muted style for an unusable hex.
-func authorChips(users []string, room int) string {
-	var b strings.Builder
-	for _, u := range users {
-		text := " " + u + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
-			break
-		}
-		b.WriteString(" " + theme.Badge("").Render(text))
-		room -= cost
+// chipWindow is the first chip drawn, chosen to keep the picked one in view.
+func chipWindow(chips []chip, picked, room int) int {
+	if picked < 0 {
+		return 0
 	}
-	return b.String()
+	first := picked
+	room -= chipWidth(chips[picked])
+	for first > 0 && chipWidth(chips[first-1]) <= room {
+		first--
+		room -= chipWidth(chips[first])
+	}
+	return first
 }
+
+func chipWidth(c chip) int { return ansi.StringWidth(c.name) + chipPadding }
 
 func (m Model) filterRow(id FilterID) string {
 	label := layout.Pad(theme.Dim().Render(i18n.T(filterLabelID(id))), filterNameWidth)

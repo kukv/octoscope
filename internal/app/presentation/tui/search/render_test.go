@@ -246,6 +246,40 @@ func TestAFilterRowIsClippedWhetherOrNotItIsSelected(t *testing.T) {
 	}
 }
 
+// The pane holds two or three chips. One picked past them, or one longer than
+// the pane itself, still has to be on screen: the user is choosing by it.
+func TestThePickedChipIsAlwaysInView(t *testing.T) {
+	t.Parallel()
+
+	labels := []domain.Label{
+		{Name: "a label far too long for the filter pane"},
+		{Name: "bug"},
+		{Name: "enhancement"},
+		{Name: "日本語のラベル"},
+		{Name: "another label far too long for the filter pane"},
+		{Name: "perf"},
+	}
+	want := []string{"[a label far", "[bug]", "[enhancement]", "[日本語のラベル]", "[another label", "[perf]"}
+
+	m := choosing(t, &fakeSource{labels: labels}, FilterLabel)
+	if row := ansi.Strip(m.candidateChips()); !strings.Contains(row, "a label far") || strings.Contains(row, "[") {
+		t.Errorf("before a pick the row is %q, want the first chip, unmarked", row)
+	}
+	for _, w := range want {
+		m, _ = press(m, "tab")
+		row := ansi.Strip(m.candidateChips())
+		if !strings.Contains(row, w) {
+			t.Errorf("picked %q, but the row is %q", m.input.Value(), row)
+		}
+		if strings.Count(row, "[") != 1 || strings.Count(row, "]") != 1 {
+			t.Errorf("the row marks something other than one whole chip: %q", row)
+		}
+		if got := ansi.StringWidth(row); got > filterPaneWidth {
+			t.Errorf("the row is %d columns, want at most %d: %q", got, filterPaneWidth, row)
+		}
+	}
+}
+
 // The popup draws one row per saved query. Nothing caps them, so a list
 // grown over months pushes the box's top edge and the key bar off the
 // screen -- the whole popup becomes unusable.

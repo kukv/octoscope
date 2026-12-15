@@ -118,6 +118,19 @@ func TestGolden(t *testing.T) {
 				candidates.fetchedAt = goldenFetchedAt
 				record("search_candidates", candidates.View())
 
+				// Picked before the window is sized, for the same reason.
+				picking := New(&fakeSource{items: goldenItems(), labels: goldenLabels()})
+				picking = open(t, picking)
+				picking = withRepo(t, picking)
+				picking = resolveCandidates(t, picking, FilterLabel)
+				picking, _ = press(picking, "enter")
+				for range goldenLabels() {
+					picking, _ = press(picking, "tab")
+				}
+				picking, _ = picking.Update(windowSize(w))
+				picking.fetchedAt = goldenFetchedAt
+				record("search_choosing", picking.View())
+
 				picker := saveQuery(t, loaded, "urgent", "is:open label:urgent")
 				picker = saveQuery(t, picker, "自分のPR", "author:kukv")
 				picker, _ = press(picker, "ctrl+o")

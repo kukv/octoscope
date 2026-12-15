@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -513,6 +514,56 @@ func (m Model) openField() Model {
 	return m
 }
 
+// chip is one candidate under the filter pane. color is the hex GitHub gives
+// a label, and empty for a login, which has none.
+type chip struct{ name, color string }
+
+// candidates is what the filter under the cursor can be given, or nothing
+// while the cursor is on another filter, nothing has arrived yet for the
+// named repository, or repo: has since changed or been cleared: "no repo:, no
+// candidates" applies to what is drawn as much as to what is fetched, so a
+// cached answer for a repository that is no longer named must not still be on
+// offer.
+func (m Model) candidates() []chip {
+	repo := m.filters.Value(FilterRepo)
+	var chips []chip
+	switch {
+	case m.cursor == FilterLabel && m.labelCandidatesRepo == repo:
+		for _, l := range m.labelCandidates {
+			chips = append(chips, chip{name: l.Name, color: l.Color})
+		}
+	case m.cursor == FilterAuthor && m.authorCandidatesRepo == repo:
+		for _, u := range m.authorCandidates {
+			chips = append(chips, chip{name: u})
+		}
+	}
+	return chips
+}
+
+// picked is the index of the chip the open field names, or -1. The field
+// itself is the only record of it, so typing over a picked name or an answer
+// arriving late cannot leave the two disagreeing.
+func (m Model) picked(chips []chip) int {
+	if m.mode != modeField {
+		return -1
+	}
+	return slices.IndexFunc(chips, func(c chip) bool { return c.name == m.input.Value() })
+}
+
+// pickCandidate puts the chip step places from the picked one into the field,
+// stopping at either end the way the add-repository dialog's suggestions do.
+func (m Model) pickCandidate(step int) Model {
+	chips := m.candidates()
+	next := m.picked(chips) + step
+	if next < 0 || next >= len(chips) {
+		return m
+	}
+	m.input.SetValue(chips[next].name)
+	// SetValue leaves the cursor where the shorter value had it.
+	m.input.CursorEnd()
+	return m
+}
+
 // openRaw opens the raw query editor on what the filters currently mean, or
 // on what was last typed into it.
 func (m Model) openRaw() Model {
@@ -551,6 +602,10 @@ func (m Model) handleFieldKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.raw = ""
 		m.mode = modeBrowse
 		return m.startSearch()
+	case "tab":
+		return m.pickCandidate(1), nil
+	case "shift+tab":
+		return m.pickCandidate(-1), nil
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)

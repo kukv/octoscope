@@ -352,6 +352,8 @@ footer:
       other: "esc:cancel"
     apply:
       other: "enter:apply"
+    candidates:
+      other: "tab:candidates"
     remove:
       other: "x:remove"
   close:
