@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -65,27 +66,57 @@ func sanitizeControls(line string) string {
 // archive names neither. An archive that cannot be fetched or read at all is
 // an error rather than a fourth case: gh stops there too, and answering with
 // the job endpoint would hide a failure behind a log with no step names.
+//
+// What was downloaded before is read before anything is asked for again. The
+// archive of a run still going may lack jobs that are already done, so one
+// that does not name this job is no answer, and a fresh one is fetched.
 func (c *Client) jobLogLines(ctx context.Context, repo string, j job, failedOnly bool) ([]github.LogLine, error) {
-	archive, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/runs/%d/logs", repo, j.RunID), "")
-	if err != nil {
-		return nil, err
+	path := fmt.Sprintf("repos/%s/actions/runs/%d/logs", repo, j.RunID)
+	// A rerun keeps the run's id and replaces its archive.
+	key := fmt.Sprintf("%s attempt %d", path, j.RunAttempt)
+	if archive, ok := c.logs.get(key); ok {
+		if lines, ok, err := archiveLines(archive, j, failedOnly); err == nil && ok {
+			return lines, nil
+		}
 	}
-	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil {
-		return nil, fmt.Errorf("read the run's log archive: %w", err)
+	if body, ok := c.logs.get(wholeJobPath(repo, j)); ok {
+		return logLines(string(body), github.UnknownStep), nil
 	}
 
-	lines, ok, err := stepLines(zr, j, failedOnly)
+	archive, err := c.read(ctx, path, "")
 	if err != nil {
 		return nil, err
 	}
+	lines, ok, err := archiveLines(archive, j, failedOnly)
+	if err != nil {
+		return nil, err
+	}
+	c.logs.put(key, archive)
 	if ok {
 		return lines, nil
 	}
-	if f := match(zr, wholeJobPattern(j.Name)); f != nil {
-		return readEntry(f, github.UnknownStep)
-	}
 	return c.wholeJobLog(ctx, repo, j)
+}
+
+// archiveLines finds one job's log in a run's archive. ok is false when the
+// archive does not name the job at all.
+func archiveLines(archive []byte, j job, failedOnly bool) (lines []github.LogLine, ok bool, err error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, false, fmt.Errorf("read the run's log archive: %w", err)
+	}
+	lines, ok, err = stepLines(zr, j, failedOnly)
+	if err != nil || ok {
+		return lines, ok, err
+	}
+	f := match(zr, wholeJobPattern(j.Name))
+	if f == nil {
+		return nil, false, nil
+	}
+	if lines, err = readEntry(f, github.UnknownStep); err != nil {
+		return nil, false, err
+	}
+	return lines, true, nil
 }
 
 // stepLines reads one entry per step. ok is false when the archive has no
@@ -121,11 +152,34 @@ func stepLines(zr *zip.Reader, j job, failedOnly bool) (lines []github.LogLine, 
 // wholeJobLog reads the job's own log endpoint, which answers with plain text
 // rather than an archive. There are no step boundaries in it.
 func (c *Client) wholeJobLog(ctx context.Context, repo string, j job) ([]github.LogLine, error) {
-	body, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/jobs/%d/logs", repo, j.ID), "")
+	path := wholeJobPath(repo, j)
+	body, err := c.read(ctx, path, "")
 	if err != nil {
 		return nil, err
 	}
+	// Until the run is over its archive can still gain this job, step names
+	// and all, and a kept log would go on standing in for it.
+	if c.runFinished(ctx, repo, j.RunID) {
+		c.logs.put(path, body)
+	}
 	return logLines(string(body), github.UnknownStep), nil
+}
+
+// runFinished answers false when GitHub cannot say: the log is already in
+// hand, and not keeping it only costs another download.
+func (c *Client) runFinished(ctx context.Context, repo string, runID int64) bool {
+	body, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/runs/%d", repo, runID), "")
+	if err != nil {
+		return false
+	}
+	var run struct {
+		Status string `json:"status"`
+	}
+	return json.Unmarshal(body, &run) == nil && run.Status == "completed"
+}
+
+func wholeJobPath(repo string, j job) string {
+	return fmt.Sprintf("repos/%s/actions/jobs/%d/logs", repo, j.ID)
 }
 
 func readEntry(f *zip.File, step string) ([]github.LogLine, error) {

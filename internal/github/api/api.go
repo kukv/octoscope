@@ -39,7 +39,8 @@ var responseTimeout = 16 * time.Second
 var stallTimeout = 16 * time.Second
 
 // answerLimit bounds how much of one answer, or of one log entry unpacked
-// from an archive, is read into memory. The largest run archive measured was
+// from an archive, is read into memory, and how much the logs kept for
+// reopening take up together. The largest run archive measured was
 // 18 MB (a 38-job matrix); the limit is a little over five times that,
 // rounded up to the next power of two, the same margin the cli backend's job
 // log deadline leaves.
@@ -73,6 +74,7 @@ type Client struct {
 	// http is shared by post and send. New builds its Transport from
 	// responseTimeout.
 	http   *http.Client
+	logs   logCache
 	runGit gitFunc
 	mu     sync.Mutex
 	// done is set only once git has actually answered: a lookup killed by
