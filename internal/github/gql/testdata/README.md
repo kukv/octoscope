@@ -262,6 +262,22 @@ gh api graphql -F query=@internal/github/gql/work.graphql \
   -f search='repo:kukv/octoscope' | jq . > internal/github/gql/testdata/search_items.json
 ```
 
+## `search_page.json`
+
+続きがある検索の 1 ページ目。録った日: 2026-12-16、対象: `repo:kukv/koto is:pr`。
+`pageInfo` の `hasNextPage` が true で `endCursor` が埋まっていることを見るためのもの。
+`search_items.json` は文書が `pageInfo` を選ぶ前に録ったので、次のページの有無を持っていない。
+
+50 件を超える PR がある公開リポジトリとして `kukv/koto` を選んだ
+（`gh repo view kukv/koto --json isPrivate` で公開を確認済み）。行の中身は見ないので、
+ノードは先頭 2 件（どちらも renovate の PR）だけ残している。
+
+```bash
+gh api graphql -F query=@internal/github/gql/work.graphql \
+  -f search='repo:kukv/koto is:pr' \
+  | jq '.data.results.nodes |= .[0:2]' > internal/github/gql/testdata/search_page.json
+```
+
 ## `repo_prs.json`
 
 `repo_prs.graphql` に対する実レスポンス。録った日: 2026-10-23、対象:

@@ -35,10 +35,11 @@ func TestASearchResultParsesIntoSearchItems(t *testing.T) {
 	f := &fake{body: []byte(workJSON)}
 	c := f.client()
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	if !slices.Contains(f.vars[0], S("search", "is:open is:pr review-requested:@me")) {
 		t.Errorf("vars %v carry no search variable for the query given", f.vars[0])
 	}
@@ -71,8 +72,62 @@ func TestSearchItemsReportsAFailure(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte("not json"), nil }}
 
-	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me"); err == nil {
+	if _, err := c.SearchItems(context.Background(), "is:open assignee:@me", ""); err == nil {
 		t.Error("SearchItems accepted a body that is not JSON")
+	}
+}
+
+func TestASearchSaysWhereTheNextPageStarts(t *testing.T) {
+	t.Parallel()
+
+	c := fileClient(t, "testdata/search_page.json")
+	page, err := c.SearchItems(context.Background(), "repo:kukv/koto is:pr", "")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if page.Next == "" {
+		t.Error("the recording has a next page and Next is empty, so the rest can never be asked for")
+	}
+}
+
+// GitHub names an end cursor on the last page too. Passing that on as the
+// next page would offer one that holds nothing.
+func TestTheLastPageHasNoNext(t *testing.T) {
+	t.Parallel()
+
+	const last = `{"data":{"results":{"pageInfo":{"hasNextPage":false,"endCursor":"Y3Vyc29yOjI="},"nodes":[]}}}`
+	f := &fake{body: []byte(last)}
+	page, err := f.client().SearchItems(context.Background(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if page.Next != "" {
+		t.Errorf("Next = %q on the last page, want none", page.Next)
+	}
+}
+
+func TestANextPageIsAskedForFromWhereTheLastEnded(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		after string
+		want  []Var
+	}{
+		{"first page", "", []Var{S("search", "is:open")}},
+		{"next page", "C50", []Var{S("search", "is:open"), S("after", "C50")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := &fake{body: []byte(workJSON)}
+			if _, err := f.client().SearchItems(context.Background(), "is:open", tt.after); err != nil {
+				t.Fatalf("SearchItems: %v", err)
+			}
+			if !slices.Equal(f.vars[0], tt.want) {
+				t.Errorf("vars = %v, want %v", f.vars[0], tt.want)
+			}
+		})
 	}
 }
 
@@ -90,10 +145,11 @@ func TestStatusCheckContextsWithNoRollupIsEmpty(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(noRollupJSON), nil }}
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	if len(items) != 1 {
 		t.Fatalf("the result holds %d items, want 1", len(items))
 	}
@@ -123,10 +179,11 @@ func TestStatusCheckContextsKeepsEachShapesOwnFields(t *testing.T) {
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(namedJSON), nil }}
 
-	items, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me")
+	page, err := c.SearchItems(context.Background(), "is:open is:pr review-requested:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	item := items[0]
 	want := []CheckContext{
 		{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "SUCCESS"},
@@ -179,6 +236,9 @@ func TestTheQueryAsksForEveryFieldWeParse(t *testing.T) {
 
 	names := jsonNames(reflect.TypeOf(SearchItem{}))
 	names = append(names, jsonNames(reflect.TypeOf(CheckContext{}))...)
+	// Without pageInfo every search would look like it fits in one page.
+	names = append(names, "pageInfo")
+	names = append(names, jsonNames(reflect.TypeOf(PageInfo{}))...)
 	if len(names) < 15 {
 		t.Fatalf("walked only %d fields (%v); the walk is not reaching the nested structs", len(names), names)
 	}
@@ -264,10 +324,11 @@ func TestSearchItemsParsesARecordedResponse(t *testing.T) {
 
 	c := fileClient(t, "testdata/work_section.json")
 	// The recording was taken with the assigned column's own query.
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	if len(items) == 0 {
 		t.Fatal("no items parsed out of the recording")
 	}
@@ -303,10 +364,11 @@ func TestTheSearchRollupCountsCoverEveryContext(t *testing.T) {
 	t.Parallel()
 
 	c := fileClient(t, "testdata/work_section.json")
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	var sawChecks bool
 	for _, item := range items {
 		r := item.StatusCheckRollup()
@@ -353,10 +415,11 @@ func TestAMergedPullRequestComesBackMerged(t *testing.T) {
 	]}}}`
 
 	c := &Client{Do: func(context.Context, string, []Var) ([]byte, error) { return []byte(merged), nil }}
-	items, err := c.SearchItems(context.Background(), "is:open assignee:@me")
+	page, err := c.SearchItems(context.Background(), "is:open assignee:@me", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -391,10 +454,11 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 	t.Parallel()
 
 	c := fileClient(t, "testdata/search_items.json")
-	items, err := c.SearchItems(context.Background(), "repo:kukv/octoscope")
+	page, err := c.SearchItems(context.Background(), "repo:kukv/octoscope", "")
 	if err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
+	items := page.Items
 	if len(items) == 0 {
 		t.Fatal("no items parsed out of the recording")
 	}

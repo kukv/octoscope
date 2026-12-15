@@ -30,10 +30,10 @@ type fakeSource struct {
 	authorRepo string
 }
 
-func (f *fakeSource) SearchItems(_ context.Context, query string) ([]domain.WorkItem, error) {
+func (f *fakeSource) SearchItems(_ context.Context, query, _ string) (domain.SearchPage, error) {
 	f.query = query
 	f.searches++
-	return f.items, f.err
+	return domain.SearchPage{Items: f.items}, f.err
 }
 
 func (f *fakeSource) ListLabels(_ context.Context, repo string) ([]domain.Label, error) {

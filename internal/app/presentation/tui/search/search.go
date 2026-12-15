@@ -19,7 +19,7 @@ import (
 // searcher runs one GitHub search. The query is built here and means
 // nothing to the layer below, which only sends it.
 type searcher interface {
-	SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error)
+	SearchItems(ctx context.Context, query, after string) (domain.SearchPage, error)
 }
 
 // candidateSource fills the label and author chips under the filter pane:
@@ -207,11 +207,11 @@ func (m Model) startSearch() (Model, tea.Cmd) {
 
 func runSearch(src searcher, query string, gen int) tea.Cmd {
 	return func() tea.Msg {
-		items, err := src.SearchItems(context.Background(), query)
+		page, err := src.SearchItems(context.Background(), query, "")
 		if err != nil {
 			return errMsg{gen: gen, err: err}
 		}
-		return itemsMsg{gen: gen, items: items}
+		return itemsMsg{gen: gen, items: page.Items}
 	}
 }
 

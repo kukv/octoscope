@@ -16,12 +16,12 @@ import (
 // it did not mean to exercise.
 type fakeCrossRepoLister struct {
 	backend
-	searchItems func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchItems func(ctx context.Context, query, after string) (gql.SearchPage, error)
 	repoCounts  func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 
-func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
-	return f.searchItems(ctx, query)
+func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query, after string) (gql.SearchPage, error) {
+	return f.searchItems(ctx, query, after)
 }
 
 func (f fakeCrossRepoLister) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -61,9 +61,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.SectionMentioned); err != nil {
@@ -80,9 +80,9 @@ func TestListWorkSectionSendsTheColumnsQuery(t *testing.T) {
 func TestListWorkSectionRejectsASectionTheBoardDoesNotHave(t *testing.T) {
 	t.Parallel()
 
-	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(context.Context, string, string) (gql.SearchPage, error) {
 		t.Error("an unknown section was sent to the backend")
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
 	if _, err := g.ListWorkSection(context.Background(), domain.WorkSectionCount); err == nil {
@@ -96,16 +96,42 @@ func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 	t.Parallel()
 
 	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query, _ string) (gql.SearchPage, error) {
 		gotQuery = query
-		return nil, nil
+		return gql.SearchPage{}, nil
 	}})
 
-	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
+	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr", ""); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
 		t.Errorf("SearchItems sent %q, want %q", gotQuery, want)
+	}
+}
+
+// A cursor lost on the way down brings the first page again, and one lost on
+// the way up leaves the rest of the results unreachable.
+func TestSearchItemsCarriesTheNextPage(t *testing.T) {
+	t.Parallel()
+
+	var gotAfter string
+	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, _, after string) (gql.SearchPage, error) {
+		gotAfter = after
+		return gql.SearchPage{Items: []gql.SearchItem{{Number: 51}}, Next: "C100"}, nil
+	}})
+
+	page, err := g.SearchItems(context.Background(), "is:open", "C50")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if gotAfter != "C50" {
+		t.Errorf("the backend was asked for the page after %q, want C50", gotAfter)
+	}
+	if page.Next != "C100" {
+		t.Errorf("Next = %q, want C100", page.Next)
+	}
+	if len(page.Items) != 1 || page.Items[0].Ref.Number != 51 {
+		t.Errorf("Items = %+v, want the one the backend returned", page.Items)
 	}
 }
 

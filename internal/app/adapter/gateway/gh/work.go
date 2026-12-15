@@ -25,25 +25,25 @@ func workQuery(s domain.WorkSection) string {
 	return workQueries[s]
 }
 
-// ListWorkSection fetches one column of the Work board. Its search string is
-// fixed text, not anything the user typed.
+// ListWorkSection fetches one column of the Work board: the first page of its
+// search. The search string is fixed text, not anything the user typed.
 func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]domain.WorkItem, error) {
 	if s < 0 || int(s) >= len(workQueries) {
 		return nil, fmt.Errorf("unknown work section %d", s)
 	}
-	nodes, err := g.backend.SearchItems(ctx, workQuery(s))
+	page, err := g.backend.SearchItems(ctx, workQuery(s), "")
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return toWorkItems(page.Items), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+func (g *Gateway) SearchItems(ctx context.Context, query, after string) (domain.SearchPage, error) {
+	page, err := g.backend.SearchItems(ctx, query, after)
 	if err != nil {
-		return nil, wrap(err)
+		return domain.SearchPage{}, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	return domain.SearchPage{Items: toWorkItems(page.Items), Next: page.Next}, nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {
