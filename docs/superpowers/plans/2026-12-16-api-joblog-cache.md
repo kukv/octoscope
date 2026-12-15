@@ -36,9 +36,11 @@ zip）を取り、何も覚えない。ログを開き直しても、`L` で表�
   「古い zip を使い続ける」問題（`2026-09-13-phase4-actions-followups.md`）を持ち込む
 - **鍵は、取得先のパスと `run_attempt`。** 再実行すると、同じ run 番号のまま zip の中身が変わる
 - **覚えた zip に目当てのジョブが無ければ、落とし直す。** 実行中の run で先に終わったジョブを開くと、その zip には
-  後から終わるジョブのログが無い
-- **zip にジョブが無く `actions/jobs/{id}/logs` に落ちたときは、その本文も覚える。** 覚えないと、そのジョブだけ
-  開き直すたびに zip とログの両方を取り直す
+  後から終わるジョブのログが無い。もう終わったジョブが抜けていることもある
+- **zip にジョブが無く `actions/jobs/{id}/logs` に落ちたときは、run が終わっていればその本文も覚える。** 覚えない
+  と、そのジョブだけ開き直すたびに zip とログの両方を取り直す。run の途中で覚えると、あとで zip に入った
+  ステップ別のログを隠し続ける（実装後のレビューで見つけて直した）。終わったかどうかは、このときだけ
+  `actions/runs/{run_id}` を 1 回聞く
 - **読めた zip だけを覚える。** 壊れた zip を覚えると、開き直しても直らない
 - **覚える量の合計は `answerLimit`（128 MiB）まで。** 超えるときは全部忘れてから覚える。1 件は必ず
   `answerLimit` 以下なので、最新の 1 件はいつも入る。`highlightCacheMax` と同じ捨て方
@@ -46,7 +48,9 @@ zip）を取り、何も覚えない。ログを開き直しても、`L` で表�
 ## Global Constraints
 
 - 変えるのは `internal/github/api` と、followups の追記だけ。TUI・gateway・cli バックエンドは触らない
-- 要求の順序とエラーの出方は、覚えていないときは今と同じ。既存のテストは変更しない
+- 要求の順序とエラーの出方は、覚えていないときは今と同じ。例外は、ジョブ単体のログに落ちたあとに run の状態を
+  聞く 1 回で、要求の数を見る既存のテスト 1 本（`TestAnArchiveWithoutTheJobFallsBackToTheJobsOwnLog`）を
+  それに合わせる
 - 依存を足さない。`//nolint` を足さない。コードのコメントは英語
 
 ## Review Focus
@@ -82,7 +86,7 @@ zip）を取り、何も覚えない。ログを開き直しても、`L` で表�
 1. 覚えた zip があり、ジョブのログが読めれば、それを返す（読めなければ下へ進み、取り直す）
 2. 覚えたジョブ単体のログがあれば、それを返す
 3. zip を取る。読めたら覚える。ジョブが入っていれば返す
-4. ジョブ単体のログを取り、覚えて返す
+4. ジョブ単体のログを取り、run が終わっていれば覚えて、返す
 
 - [ ] **Step 1: 失敗するテストを書く。** `JobLog` を続けて呼び、`/logs` で終わる要求の数と、返る行を見る
   - `TestReopeningAJobsLogDoesNotDownloadItAgain`: 同じジョブを 2 回。zip の要求は 1 回、行は 1 回目と同じ
@@ -94,7 +98,9 @@ zip）を取り、何も覚えない。ログを開き直しても、`L` で表�
   - `TestAJobThatFinishedAfterTheArchiveWasTakenIsFound`: 1 回目の zip に無いジョブを次に開く。zip の要求は 2 回、
     ステップ名が付く
   - `TestAJobsOwnLogIsNotDownloadedAgainEither`: zip に無いジョブを 2 回。zip もジョブ単体も要求は 1 回ずつ
-  - `TestABrokenArchiveIsAskedForAgain`: 1 回目は zip でない本文でエラー、2 回目は正しい zip で成功
+  - `TestAJobsOwnLogGivesWayOnceTheArchiveHasTheJob`: run の途中は zip に無く、終わると入るジョブ。2 回目は zip の
+    ステップ名が付く
+  - `TestAnArchiveThatFailedIsAskedForAgain`: 1 回目は zip でない本文か 404 でエラー、2 回目は正しい zip で成功
   - `TestTheLogCacheStaysUnderTheAnswerLimit`（`logcache_test.go`、`limitAnswers` を使う）: 合計が上限ちょうどなら
     両方残る。超えると前のものが消え、最後の 1 件が残る。同じ鍵に入れ直しても二重に数えない
   - 既存の `TestARecordedJobIsDecodedTheWayGitHubSpellsIt` は録った JSON を使う。`run_attempt` の綴りを確かめる
@@ -103,8 +109,8 @@ zip）を取り、何も覚えない。ログを開き直しても、`L` で表�
 - [ ] **Step 3: 実装する**
 - [ ] **Step 4:** `go test -race ./internal/github/api/` が通る
 - [ ] **Step 5: 空振りの確認。** 次を 1 つずつ壊し、対応するテストが落ちることを見て戻す: `get` がいつも無いと
-  答える / 鍵から `run_attempt` を外す / 覚えた zip に無いときに落とし直さない / zip を読む前に覚える /
-  上限を見ない
+  答える / 鍵から `run_attempt` を外す / 覚えた zip に無いときに落とし直さない / run の途中でも
+  ジョブ単体のログを覚える / 上限を見ない
 - [ ] **Step 6:** followups の「zip のキャッシュを持たない」「run のログ zip は 1 ジョブ分を読むために run 全体を
   落とす」に、#153 での決着を追記する
 - [ ] **Step 7:** `make check` を通し、`perf(api): ...`（`Closes #153`）でコミットする

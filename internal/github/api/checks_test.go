@@ -322,8 +322,8 @@ func TestAnArchiveWithoutTheJobFallsBackToTheJobsOwnLog(t *testing.T) {
 	if len(lines) != 1 || lines[0].Text != "starting" {
 		t.Fatalf("lines = %+v", lines)
 	}
-	if len(*got) != 3 {
-		t.Errorf("requests = %d, want 3", len(*got))
+	if len(*got) != 4 {
+		t.Errorf("requests = %d, want 4: the job, the archive, its own log, and whether the run is over", len(*got))
 	}
 }
 
@@ -781,25 +781,35 @@ func TestAJobThatFinishedAfterTheArchiveWasTakenIsFound(t *testing.T) {
 	}
 }
 
+// serveOwnLog answers for job 61 of run 7 where the run's archive may not name
+// the job, which leaves the job's own log to ask for.
+func serveOwnLog(t *testing.T, runStatus func() string, archive func() []byte) (*Client, *[]*http.Request) {
+	t.Helper()
+
+	return serveREST(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/actions/runs/7/logs"):
+			_, _ = w.Write(archive())
+		case strings.HasSuffix(r.URL.Path, "/actions/runs/7"):
+			_, _ = fmt.Fprintf(w, `{"id": 7, "status": %q}`, runStatus())
+		case strings.HasSuffix(r.URL.Path, "/actions/jobs/61/logs"):
+			_, _ = io.WriteString(w, "starting\nFAIL\n")
+		default:
+			_, _ = io.WriteString(w, twoStepJob)
+		}
+	})
+}
+
 // A job its run's archive does not name would otherwise cost two downloads
 // every time it is opened: the archive again, then its own log.
 func TestAJobsOwnLogIsNotDownloadedAgainEither(t *testing.T) {
 	t.Parallel()
 
 	archive := zipOf(t, map[string]string{"0_other job.txt": "not this one\n"})
-	c, got := serveREST(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/actions/runs/7/logs"):
-			_, _ = w.Write(archive)
-		case strings.HasSuffix(r.URL.Path, "/actions/jobs/61/logs"):
-			_, _ = io.WriteString(w, "starting\n")
-		default:
-			_, _ = io.WriteString(w, twoStepJob)
-		}
-	})
+	c, got := serveOwnLog(t, func() string { return "completed" }, func() []byte { return archive })
 
 	for range 2 {
-		if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: starting\n"; lines != want {
+		if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: starting\nUNKNOWN STEP: FAIL\n"; lines != want {
 			t.Errorf("lines = %q, want %q", lines, want)
 		}
 	}
@@ -811,26 +821,63 @@ func TestAJobsOwnLogIsNotDownloadedAgainEither(t *testing.T) {
 	}
 }
 
-// Keeping an archive that could not be read would leave the log broken until
-// octoscope is restarted: opening it again is how the user retries.
-func TestABrokenArchiveIsAskedForAgain(t *testing.T) {
+// While a run is going its archive can lack a job that is already done. Its
+// own log stands in, but keeping that would go on hiding the step names, and
+// the failed step alone, after the archive has them.
+func TestAJobsOwnLogGivesWayOnceTheArchiveHasTheJob(t *testing.T) {
 	t.Parallel()
 
-	answers := [][]byte{
-		[]byte("this is not an archive"),
-		zipOf(t, map[string]string{"0_build.txt": "starting\n"}),
-	}
-	c, _ := serveRun(t, twoStepJob, "", func() []byte {
-		body := answers[0]
-		answers = answers[1:]
-		return body
-	})
+	status, entries := "in_progress", map[string]string{}
+	c, _ := serveOwnLog(t, func() string { return status }, func() []byte { return zipOf(t, entries) })
 
-	if _, err := c.JobLog(context.Background(), "kukv/octoscope", 61, false); err == nil {
-		t.Fatal("JobLog: want an error for an archive that could not be read")
+	if lines, want := jobLogTexts(t, c, 61, true), "UNKNOWN STEP: starting\nUNKNOWN STEP: FAIL\n"; lines != want {
+		t.Fatalf("while the run is going = %q, want %q", lines, want)
 	}
-	if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: starting\n"; lines != want {
+	status = "completed"
+	entries["build/1_Set up job.txt"] = "starting\n"
+	entries["build/2_Run tests.txt"] = "FAIL\n"
+
+	if lines, want := jobLogTexts(t, c, 61, true), "Run tests: FAIL\n"; lines != want {
 		t.Errorf("reopened = %q, want %q", lines, want)
+	}
+}
+
+// Opening the log again is how the user retries, so a failure must not be
+// what is remembered.
+func TestAnArchiveThatFailedIsAskedForAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		fail func(w http.ResponseWriter)
+	}{
+		{"not a zip", func(w http.ResponseWriter) { _, _ = io.WriteString(w, "this is not an archive") }},
+		{"not found", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			good := zipOf(t, map[string]string{"0_build.txt": "starting\n"})
+			failed := false
+			c, _ := serveREST(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case !strings.HasSuffix(r.URL.Path, "/logs"):
+					_, _ = io.WriteString(w, twoStepJob)
+				case !failed:
+					failed = true
+					tc.fail(w)
+				default:
+					_, _ = w.Write(good)
+				}
+			})
+
+			if _, err := c.JobLog(context.Background(), "kukv/octoscope", 61, false); err == nil {
+				t.Fatal("JobLog: want an error for an archive that failed")
+			}
+			if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: starting\n"; lines != want {
+				t.Errorf("reopened = %q, want %q", lines, want)
+			}
+		})
 	}
 }
 

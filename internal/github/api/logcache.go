@@ -4,8 +4,8 @@ import "sync"
 
 // logCache remembers the logs already downloaded, the way gh does, but only
 // for as long as octoscope runs: a file would outlive the process and need a
-// rule for when it is stale. A finished job's log does not change, so nothing
-// here expires.
+// rule for when it is stale. Nothing here expires: whoever does not find its job
+// in a kept archive asks GitHub again.
 //
 // Together the entries stay under answerLimit. One that would go past it
 // drops all the others first: no single answer is larger than the limit, so

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -66,9 +67,9 @@ func sanitizeControls(line string) string {
 // an error rather than a fourth case: gh stops there too, and answering with
 // the job endpoint would hide a failure behind a log with no step names.
 //
-// What was downloaded before is read before anything is asked for again. A
-// run still going has an archive of only the jobs done so far, so one that
-// does not name this job is no answer, and a fresh one is fetched.
+// What was downloaded before is read before anything is asked for again. The
+// archive of a run still going may lack jobs that are already done, so one
+// that does not name this job is no answer, and a fresh one is fetched.
 func (c *Client) jobLogLines(ctx context.Context, repo string, j job, failedOnly bool) ([]github.LogLine, error) {
 	path := fmt.Sprintf("repos/%s/actions/runs/%d/logs", repo, j.RunID)
 	// A rerun keeps the run's id and replaces its archive.
@@ -156,8 +157,25 @@ func (c *Client) wholeJobLog(ctx context.Context, repo string, j job) ([]github.
 	if err != nil {
 		return nil, err
 	}
-	c.logs.put(path, body)
+	// Until the run is over its archive can still gain this job, step names
+	// and all, and a kept log would go on standing in for it.
+	if c.runFinished(ctx, repo, j.RunID) {
+		c.logs.put(path, body)
+	}
 	return logLines(string(body), github.UnknownStep), nil
+}
+
+// runFinished answers false when GitHub cannot say: the log is already in
+// hand, and not keeping it only costs another download.
+func (c *Client) runFinished(ctx context.Context, repo string, runID int64) bool {
+	body, err := c.read(ctx, fmt.Sprintf("repos/%s/actions/runs/%d", repo, runID), "")
+	if err != nil {
+		return false
+	}
+	var run struct {
+		Status string `json:"status"`
+	}
+	return json.Unmarshal(body, &run) == nil && run.Status == "completed"
 }
 
 func wholeJobPath(repo string, j job) string {
