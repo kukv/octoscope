@@ -227,6 +227,14 @@ func Badge(hex string) lipgloss.Style {
 		Foreground(lipgloss.Color(textOn(r, g, b)))
 }
 
+// SelectedBadge is Badge for the one chip a cursor is on. It reverses the
+// chip rather than painting a selection colour over it: the chip's own
+// colour is GitHub's and has to stay recognisable, and a reversed chip still
+// stands apart from its neighbours whatever that colour is.
+func SelectedBadge(hex string) lipgloss.Style {
+	return Badge(hex).Reverse(true).Bold(true)
+}
+
 // Badges draws the labels that fit in room columns, in the colours GitHub
 // gave them. A label that would be cut in half is left out altogether rather
 // than shown as a coloured fragment.

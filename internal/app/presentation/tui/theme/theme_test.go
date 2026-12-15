@@ -496,3 +496,20 @@ func TestBadgesFitsTheRoomItWasGiven(t *testing.T) {
 		}
 	}
 }
+
+// A chip under a cursor has to stand apart from the others whether it has a
+// colour of its own (a label) or not (a login), without losing its text.
+func TestSelectedBadgeStandsApartFromBadge(t *testing.T) {
+	dark(t)
+
+	for _, hex := range []string{"d73a4a", ""} {
+		plain := theme.Badge(hex).Render(" bug ")
+		lit := theme.SelectedBadge(hex).Render(" bug ")
+		if lit == plain {
+			t.Errorf("SelectedBadge(%q) draws the same as Badge: %q", hex, lit)
+		}
+		if ansi.Strip(lit) != " bug " {
+			t.Errorf("SelectedBadge(%q) changed the text: %q", hex, ansi.Strip(lit))
+		}
+	}
+}

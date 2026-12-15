@@ -143,6 +143,11 @@ type Model struct {
 	authorCandidatesRepo string
 	authorFetching       string
 
+	// chip is the candidate under the field's own cursor while a label or
+	// author field is open, and -1 while the field itself has the focus.
+	// It indexes chips(); enter commits that chip instead of what is typed.
+	chip int
+
 	spin          spinner.Model
 	width, height int
 
@@ -506,6 +511,7 @@ func (m Model) selectedRef() (domain.ItemRef, bool) {
 // result pane's rule out of line.
 func (m Model) openField() Model {
 	m.mode = modeField
+	m.chip = -1
 	m.input = textinput.New()
 	m.input.SetValue(m.filters.Value(m.cursor))
 	m.input.SetWidth(max(filterPaneWidth-filterNameWidth-promptCols-cursorCol, 1))
@@ -546,12 +552,29 @@ func (m Model) handleFieldKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "esc":
 		m.mode = modeBrowse
 		return m, nil
+	case "tab":
+		if m.chip < len(m.chips())-1 {
+			m.chip++
+		}
+		return m, nil
+	case "shift+tab":
+		if m.chip >= 0 {
+			m.chip--
+		}
+		return m, nil
 	case "enter":
-		m.filters = m.filters.Set(m.cursor, m.input.Value())
+		value := m.input.Value()
+		if c, ok := m.litChip(); ok {
+			value = c.name
+		}
+		m.filters = m.filters.Set(m.cursor, value)
 		m.raw = ""
 		m.mode = modeBrowse
 		return m.startSearch()
 	}
+	// Typing goes back to the field: enter must then take what was typed,
+	// not a chip lit before it.
+	m.chip = -1
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd

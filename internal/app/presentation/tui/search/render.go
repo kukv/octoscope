@@ -178,7 +178,11 @@ func (m Model) Hints() []string {
 		}
 	}
 	if m.Capturing() {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		hints := []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		if m.mode == modeField && len(m.chips()) > 0 {
+			hints = append(hints, i18n.T("footer.search.candidates"))
+		}
+		return hints
 	}
 	if m.pane == paneResults {
 		hints := []string{i18n.T("footer.search.move"), i18n.T("footer.search.open")}
@@ -227,64 +231,121 @@ func (m Model) filterPane() []string {
 	return lines
 }
 
-// candidateChips is the chip row for whichever filter the cursor is on, or
-// empty while the cursor is elsewhere, the raw editor is open, nothing has
+// chip is one candidate under the filter pane: the value picking it puts
+// into the filter, and the colour GitHub gave it (empty for a login, which
+// has none).
+type chip struct {
+	name, color string
+}
+
+// chips is what the chip row offers for whichever filter the cursor is on,
+// or nil while the cursor is elsewhere, the raw editor is open, nothing has
 // arrived yet for the named repository, or repo: has since changed or been
 // cleared: "no repo:, no candidates" applies to what is drawn as much as to
 // what is fetched, so a cached answer for a repository that is no longer
-// named must not still be on screen.
-func (m Model) candidateChips() string {
+// named must not still be on screen -- nor still be pickable.
+func (m Model) chips() []chip {
 	if m.mode == modeRaw || m.pane != paneFilters {
-		return ""
+		return nil
 	}
 	repo := m.filters.Value(FilterRepo)
+	var cs []chip
 	switch m.cursor {
 	case FilterLabel:
 		if m.labelCandidatesRepo != repo {
-			return ""
+			return nil
 		}
-		return labelChips(m.labelCandidates, filterPaneWidth)
+		for _, l := range m.labelCandidates {
+			cs = append(cs, chip{name: l.Name, color: l.Color})
+		}
 	case FilterAuthor:
 		if m.authorCandidatesRepo != repo {
-			return ""
+			return nil
 		}
-		return authorChips(m.authorCandidates, filterPaneWidth)
+		for _, u := range m.authorCandidates {
+			cs = append(cs, chip{name: u})
+		}
 	}
-	return ""
+	return cs
 }
 
-// labelChips draws a repository's labels as chips in the colour GitHub gave
-// them, the same "drop whatever does not fit" rule internal/app/presentation/tui/repo's
-// badges() uses for the same reason: a wrapped chip row would push the rest
-// of the pane down by an amount that depends on the repository.
-func labelChips(labels []domain.Label, room int) string {
+// litChip is the chip enter would commit: the one under the field's cursor
+// while a label or author field is open. ok is false while the field itself
+// has the focus.
+func (m Model) litChip() (chip, bool) {
+	if m.mode != modeField {
+		return chip{}, false
+	}
+	cs := m.chips()
+	if m.chip < 0 || m.chip >= len(cs) {
+		return chip{}, false
+	}
+	return cs[m.chip], true
+}
+
+// candidateChips is the chip row for whichever filter the cursor is on, with
+// the lit chip drawn apart from the rest, or empty when chips offers none.
+func (m Model) candidateChips() string {
+	lit := -1
+	if _, ok := m.litChip(); ok {
+		lit = m.chip
+	}
+	return drawChips(m.chips(), lit, filterPaneWidth)
+}
+
+// drawChips draws the chips that fit in room columns, in the colour GitHub
+// gave each, with the same "drop whatever does not fit" rule
+// internal/app/presentation/tui/repo's badges() uses for the same reason: a
+// wrapped chip row would push the rest of the pane down by an amount that
+// depends on the repository. The row starts late enough for lit (-1 for
+// none) to be one of those that fit: enter commits it, so it must be on
+// screen.
+func drawChips(cs []chip, lit, room int) string {
 	var b strings.Builder
-	for _, l := range labels {
-		text := " " + l.Name + " "
-		cost := ansi.StringWidth(text) + 1
+	first := chipWindow(cs, lit, room)
+	for i := first; i < len(cs); i++ {
+		text := " " + cs[i].name + " "
+		cost := chipCost(cs[i])
 		if cost > room {
-			break
+			if i != lit || i != first {
+				break
+			}
+			// A lit chip wider than the whole row is cut rather than left
+			// out: enter is about to commit it, and the user has to see
+			// which one that is.
+			text = ansi.Truncate(text, room-1, "…")
+			cost = room
 		}
-		b.WriteString(" " + theme.Badge(l.Color).Render(text))
+		style := theme.Badge(cs[i].color)
+		if i == lit {
+			style = theme.SelectedBadge(cs[i].color)
+		}
+		b.WriteString(" " + style.Render(text))
 		room -= cost
 	}
 	return b.String()
 }
 
-// authorChips draws logins the same way. A login has no colour of its own;
-// theme.Badge falls back to its muted style for an unusable hex.
-func authorChips(users []string, room int) string {
-	var b strings.Builder
-	for _, u := range users {
-		text := " " + u + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
-			break
-		}
-		b.WriteString(" " + theme.Badge("").Render(text))
-		room -= cost
+// chipWindow is the first chip drawn: 0, unless the chips up to lit do not
+// fit from there, in which case the row starts as late as it has to for
+// lit to be the last one that does.
+func chipWindow(cs []chip, lit, room int) int {
+	if lit < 0 || lit >= len(cs) {
+		return 0
 	}
-	return b.String()
+	used := 0
+	first := lit + 1
+	for first > 0 && used+chipCost(cs[first-1]) <= room {
+		first--
+		used += chipCost(cs[first])
+	}
+	return min(first, lit)
+}
+
+// chipCost is the columns one chip takes: its name, the space padded on
+// either side of it, and the space that separates it from the one before.
+func chipCost(c chip) int {
+	return ansi.StringWidth(c.name) + 3
 }
 
 func (m Model) filterRow(id FilterID) string {

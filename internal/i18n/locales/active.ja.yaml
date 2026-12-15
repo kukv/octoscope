@@ -343,6 +343,8 @@ footer:
       other: "enter:確定"
     remove:
       other: "x:削除"
+    candidates:
+      other: "tab:候補"
   close:
     other: "x:クローズ"
   reopen:

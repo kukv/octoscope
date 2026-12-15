@@ -118,6 +118,21 @@ func TestGolden(t *testing.T) {
 				candidates.fetchedAt = goldenFetchedAt
 				record("search_candidates", candidates.View())
 
+				// The same, with the label field open and tab pressed twice:
+				// the second chip is lit, which is what enter would commit.
+				// At a width that folds the filter pane away the field
+				// closes with it, so that recording matches the one above.
+				lit := New(&fakeSource{items: goldenItems(), labels: goldenLabels()})
+				lit = open(t, lit)
+				lit = withRepo(t, lit)
+				lit = resolveCandidates(t, lit, FilterLabel)
+				lit, _ = press(lit, "enter")
+				lit, _ = press(lit, "tab")
+				lit, _ = press(lit, "tab")
+				lit, _ = lit.Update(windowSize(w))
+				lit.fetchedAt = goldenFetchedAt
+				record("search_chip_lit", lit.View())
+
 				picker := saveQuery(t, loaded, "urgent", "is:open label:urgent")
 				picker = saveQuery(t, picker, "自分のPR", "author:kukv")
 				picker, _ = press(picker, "ctrl+o")

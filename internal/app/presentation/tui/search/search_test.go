@@ -118,6 +118,10 @@ func press(m Model, key string) (Model, tea.Cmd) {
 		return m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	case "ctrl+o":
 		return m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	case "tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	case "shift+tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	default:
 		return m.Update(tea.KeyPressMsg{Code: []rune(key)[0], Text: key})
 	}
