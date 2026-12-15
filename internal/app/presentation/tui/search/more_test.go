@@ -75,6 +75,35 @@ func TestJOnTheLastRowBringsTheNextPage(t *testing.T) {
 	}
 }
 
+// A page that kept the old position would bring itself again, every row of it
+// already listed, and the list would never grow past the second page.
+func TestPagesFollowOneAnotherToTheEnd(t *testing.T) {
+	t.Parallel()
+
+	src := twoPages()
+	src.pages["P2"] = domain.SearchPage{Items: prs(3, 4), Next: "P3"}
+	src.pages["P3"] = domain.SearchPage{Items: prs(5)}
+	m := onLastRow(t, src)
+	for _, page := range []string{"P2", "P3"} {
+		for m.sel < len(m.items)-1 {
+			m, _ = press(m, "j")
+		}
+		var cmd tea.Cmd
+		m, cmd = press(m, "j")
+		m = resolve(t, m, cmd)
+		if src.after != page {
+			t.Fatalf("asked for the page after %q, want %s", src.after, page)
+		}
+	}
+
+	if got := numbers(m.items); !slices.Equal(got, []int{1, 2, 3, 4, 5}) {
+		t.Errorf("items = %v, want all three pages", got)
+	}
+	if got := m.countBadge(); got != "5" {
+		t.Errorf("the count reads %q with everything loaded, want 5", got)
+	}
+}
+
 func TestJOnTheLastRowOfTheLastPageAsksForNothing(t *testing.T) {
 	t.Parallel()
 

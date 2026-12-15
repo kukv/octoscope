@@ -109,6 +109,11 @@ func TestTheLastPageHasNoNext(t *testing.T) {
 func TestANextPageIsAskedForFromWhereTheLastEnded(t *testing.T) {
 	t.Parallel()
 
+	// A variable the search never reads would bring the first page again.
+	if !strings.Contains(querySelections, "after: $after") {
+		t.Errorf("the search does not start after $after:\n%s", workQuery)
+	}
+
 	for _, tt := range []struct {
 		name  string
 		after string
