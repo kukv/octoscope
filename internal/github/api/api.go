@@ -73,6 +73,7 @@ type Client struct {
 	// http is shared by post and send. New builds its Transport from
 	// responseTimeout.
 	http   *http.Client
+	logs   logCache
 	runGit gitFunc
 	mu     sync.Mutex
 	// done is set only once git has actually answered: a lookup killed by

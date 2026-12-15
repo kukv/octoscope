@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -618,5 +619,235 @@ func TestALogEntryPastTheLimitIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "larger than 1 MiB") {
 		t.Errorf("err = %q, want it to name the limit", err)
+	}
+}
+
+// logRequests counts the downloads: the job itself is asked for every time,
+// and is a few hundred bytes.
+func logRequests(got []*http.Request, suffix string) int {
+	n := 0
+	for _, r := range got {
+		if strings.HasSuffix(r.URL.Path, suffix) {
+			n++
+		}
+	}
+	return n
+}
+
+func jobLogTexts(t *testing.T, c *Client, jobID int64, failedOnly bool) string {
+	t.Helper()
+
+	lines, err := c.JobLog(context.Background(), "kukv/octoscope", jobID, failedOnly)
+	if err != nil {
+		t.Fatalf("JobLog(%d): %v", jobID, err)
+	}
+	var b strings.Builder
+	for _, l := range lines {
+		fmt.Fprintf(&b, "%s: %s\n", l.Step, l.Text)
+	}
+	return b.String()
+}
+
+// An archive holds every job of the run and has been measured at 18 MB.
+// Leaving a log and coming back to it must not download it twice.
+func TestReopeningAJobsLogDoesNotDownloadItAgain(t *testing.T) {
+	t.Parallel()
+
+	c, got := serveJobLog(t, twoStepJob, zipOf(t, map[string]string{
+		"build/1_Set up job.txt": "starting\n",
+		"build/2_Run tests.txt":  "FAIL\n",
+	}))
+
+	first := jobLogTexts(t, c, 61, false)
+	if want := "Set up job: starting\nRun tests: FAIL\n"; first != want {
+		t.Fatalf("first = %q, want %q", first, want)
+	}
+	if again := jobLogTexts(t, c, 61, false); again != first {
+		t.Errorf("reopened = %q, want the same log %q", again, first)
+	}
+	if n := logRequests(*got, "/logs"); n != 1 {
+		t.Errorf("downloads = %d, want 1", n)
+	}
+}
+
+// What is kept has to be the archive and not the lines first asked for, or
+// the passing steps would be missing once every step is asked for.
+func TestShowingEveryStepAfterTheFailedOnesDoesNotDownloadAgain(t *testing.T) {
+	t.Parallel()
+
+	c, got := serveJobLog(t, twoStepJob, zipOf(t, map[string]string{
+		"build/1_Set up job.txt": "starting\n",
+		"build/2_Run tests.txt":  "FAIL\n",
+	}))
+
+	if lines, want := jobLogTexts(t, c, 61, true), "Run tests: FAIL\n"; lines != want {
+		t.Fatalf("failed steps = %q, want %q", lines, want)
+	}
+	if lines, want := jobLogTexts(t, c, 61, false), "Set up job: starting\nRun tests: FAIL\n"; lines != want {
+		t.Errorf("every step = %q, want %q", lines, want)
+	}
+	if n := logRequests(*got, "/logs"); n != 1 {
+		t.Errorf("downloads = %d, want 1", n)
+	}
+}
+
+const (
+	lintJob  = `{"id": 61, "run_id": 7, "run_attempt": 1, "name": "lint", "status": "completed", "conclusion": "success"}`
+	buildJob = `{"id": 62, "run_id": 7, "run_attempt": 1, "name": "build", "status": "completed",
+		"conclusion": "failure", "steps": [{"name": "Run tests", "number": 1, "conclusion": "failure"}]}`
+)
+
+// serveRun answers for jobs 61 and 62 of run 7. archive is asked for each
+// download, so a test can have the run move on between two of them.
+func serveRun(t *testing.T, job61, job62 string, archive func() []byte) (*Client, *[]*http.Request) {
+	t.Helper()
+
+	return serveREST(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/actions/runs/7/logs"):
+			_, _ = w.Write(archive())
+		case strings.HasSuffix(r.URL.Path, "/actions/jobs/61"):
+			_, _ = io.WriteString(w, job61)
+		case strings.HasSuffix(r.URL.Path, "/actions/jobs/62"):
+			_, _ = io.WriteString(w, job62)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+// A red run usually has several red jobs, and one archive holds them all.
+func TestAnotherJobOfTheSameRunReadsTheSameArchive(t *testing.T) {
+	t.Parallel()
+
+	archive := zipOf(t, map[string]string{
+		"0_lint.txt":            "lint ok\n",
+		"build/1_Run tests.txt": "FAIL\n",
+	})
+	c, got := serveRun(t, lintJob, buildJob, func() []byte { return archive })
+
+	if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: lint ok\n"; lines != want {
+		t.Errorf("lint = %q, want %q", lines, want)
+	}
+	if lines, want := jobLogTexts(t, c, 62, false), "Run tests: FAIL\n"; lines != want {
+		t.Errorf("build = %q, want %q", lines, want)
+	}
+	if n := logRequests(*got, "/runs/7/logs"); n != 1 {
+		t.Errorf("downloads = %d, want 1", n)
+	}
+}
+
+// A rerun keeps the run's id and replaces what its archive holds. Going by
+// the id alone would show the failure the rerun was started to get past.
+func TestARerunsLogIsNotThePreviousAttempts(t *testing.T) {
+	t.Parallel()
+
+	const job = `{"id": %d, "run_id": 7, "run_attempt": %d, "name": "build", "status": "completed", "conclusion": "failure"}`
+	archives := []string{"first attempt\n", "second attempt\n"}
+	c, got := serveRun(t, fmt.Sprintf(job, 61, 1), fmt.Sprintf(job, 62, 2), func() []byte {
+		body := archives[0]
+		archives = archives[1:]
+		return zipOf(t, map[string]string{"0_build.txt": body})
+	})
+
+	if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: first attempt\n"; lines != want {
+		t.Fatalf("first attempt = %q, want %q", lines, want)
+	}
+	if lines, want := jobLogTexts(t, c, 62, false), "UNKNOWN STEP: second attempt\n"; lines != want {
+		t.Errorf("second attempt = %q, want %q", lines, want)
+	}
+	if n := logRequests(*got, "/runs/7/logs"); n != 2 {
+		t.Errorf("downloads = %d, want 2", n)
+	}
+}
+
+// A run still going has an archive of the jobs done so far. One that finished
+// since is in the next archive, with its step names; its own log endpoint has
+// none.
+func TestAJobThatFinishedAfterTheArchiveWasTakenIsFound(t *testing.T) {
+	t.Parallel()
+
+	entries := map[string]string{"0_lint.txt": "lint ok\n"}
+	c, got := serveRun(t, lintJob, buildJob, func() []byte { return zipOf(t, entries) })
+
+	_ = jobLogTexts(t, c, 61, false)
+	entries["build/1_Run tests.txt"] = "FAIL\n"
+
+	if lines, want := jobLogTexts(t, c, 62, false), "Run tests: FAIL\n"; lines != want {
+		t.Errorf("build = %q, want %q", lines, want)
+	}
+	if n := logRequests(*got, "/runs/7/logs"); n != 2 {
+		t.Errorf("downloads = %d, want 2", n)
+	}
+}
+
+// A job its run's archive does not name would otherwise cost two downloads
+// every time it is opened: the archive again, then its own log.
+func TestAJobsOwnLogIsNotDownloadedAgainEither(t *testing.T) {
+	t.Parallel()
+
+	archive := zipOf(t, map[string]string{"0_other job.txt": "not this one\n"})
+	c, got := serveREST(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/actions/runs/7/logs"):
+			_, _ = w.Write(archive)
+		case strings.HasSuffix(r.URL.Path, "/actions/jobs/61/logs"):
+			_, _ = io.WriteString(w, "starting\n")
+		default:
+			_, _ = io.WriteString(w, twoStepJob)
+		}
+	})
+
+	for range 2 {
+		if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: starting\n"; lines != want {
+			t.Errorf("lines = %q, want %q", lines, want)
+		}
+	}
+	if n := logRequests(*got, "/runs/7/logs"); n != 1 {
+		t.Errorf("archive downloads = %d, want 1", n)
+	}
+	if n := logRequests(*got, "/jobs/61/logs"); n != 1 {
+		t.Errorf("job log downloads = %d, want 1", n)
+	}
+}
+
+// Keeping an archive that could not be read would leave the log broken until
+// octoscope is restarted: opening it again is how the user retries.
+func TestABrokenArchiveIsAskedForAgain(t *testing.T) {
+	t.Parallel()
+
+	answers := [][]byte{
+		[]byte("this is not an archive"),
+		zipOf(t, map[string]string{"0_build.txt": "starting\n"}),
+	}
+	c, _ := serveRun(t, twoStepJob, "", func() []byte {
+		body := answers[0]
+		answers = answers[1:]
+		return body
+	})
+
+	if _, err := c.JobLog(context.Background(), "kukv/octoscope", 61, false); err == nil {
+		t.Fatal("JobLog: want an error for an archive that could not be read")
+	}
+	if lines, want := jobLogTexts(t, c, 61, false), "UNKNOWN STEP: starting\n"; lines != want {
+		t.Errorf("reopened = %q, want %q", lines, want)
+	}
+}
+
+// The attempt is what tells a rerun's archive from the one before. Misspelled,
+// it would read as zero for both.
+func TestTheRecordedJobNamesItsAttempt(t *testing.T) {
+	t.Parallel()
+
+	recorded, err := os.ReadFile("testdata/job.json")
+	if err != nil {
+		t.Fatalf("read the recorded job: %v", err)
+	}
+	var j job
+	if err := json.Unmarshal(recorded, &j); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if j.RunAttempt != 1 {
+		t.Errorf("RunAttempt = %d, want 1", j.RunAttempt)
 	}
 }

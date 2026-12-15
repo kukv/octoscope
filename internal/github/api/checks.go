@@ -31,6 +31,7 @@ func (c *Client) RerunWorkflow(ctx context.Context, repo string, runID int64, sc
 type job struct {
 	ID         int64     `json:"id"`
 	RunID      int64     `json:"run_id"`
+	RunAttempt int       `json:"run_attempt"`
 	Name       string    `json:"name"`
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
