@@ -18,9 +18,14 @@ import (
 
 type fakeSource struct {
 	query    string
+	after    string
 	searches int
 	items    []domain.WorkItem
-	err      error
+	// next is what the first page says comes after it, and pages what each
+	// later page holds.
+	next  string
+	pages map[string]domain.SearchPage
+	err   error
 
 	labels    []domain.Label
 	labelRepo string
@@ -30,10 +35,17 @@ type fakeSource struct {
 	authorRepo string
 }
 
-func (f *fakeSource) SearchItems(_ context.Context, query, _ string) (domain.SearchPage, error) {
+func (f *fakeSource) SearchItems(_ context.Context, query, after string) (domain.SearchPage, error) {
 	f.query = query
+	f.after = after
 	f.searches++
-	return domain.SearchPage{Items: f.items}, f.err
+	if f.err != nil {
+		return domain.SearchPage{}, f.err
+	}
+	if after != "" {
+		return f.pages[after], nil
+	}
+	return domain.SearchPage{Items: f.items, Next: f.next}, nil
 }
 
 func (f *fakeSource) ListLabels(_ context.Context, repo string) ([]domain.Label, error) {
@@ -175,7 +187,7 @@ func TestTheResultsArriveOnTheModel(t *testing.T) {
 	if len(m.items) != 1 || m.items[0].Title != "fix the thing" {
 		t.Errorf("items = %v, want the one the source returned", m.items)
 	}
-	if m.loading {
+	if m.phase != phaseIdle {
 		t.Error("still loading after the answer arrived")
 	}
 }
@@ -195,7 +207,7 @@ func TestARejectedQueryIsReportedOnTheTab(t *testing.T) {
 	if !strings.Contains(m.notice, "Invalid search query") {
 		t.Errorf("notice = %q, want what GitHub said", m.notice)
 	}
-	if m.loading {
+	if m.phase != phaseIdle {
 		t.Error("still loading after the failure arrived")
 	}
 }
@@ -223,7 +235,7 @@ func TestAnOldAnswerIsDropped(t *testing.T) {
 	m := New(src)
 	m.gen = 2
 	m.items = []domain.WorkItem{{Title: "current"}}
-	next, _ := m.Update(itemsMsg{gen: 1, items: []domain.WorkItem{{Title: "stale"}}})
+	next, _ := m.Update(itemsMsg{gen: 1, page: domain.SearchPage{Items: []domain.WorkItem{{Title: "stale"}}}})
 	if next.items[0].Title != "current" {
 		t.Errorf("items = %v, want the stale answer dropped", next.items)
 	}

@@ -41,9 +41,17 @@ type Source interface {
 // notice (see domain.IsFatal).
 type FatalMsg struct{ Err error }
 
+// itemsMsg is the first page of a search, and query the one it answers.
 type itemsMsg struct {
 	gen   int
-	items []domain.WorkItem
+	query string
+	page  domain.SearchPage
+}
+
+// moreMsg is a later page, for the end of the list already on screen.
+type moreMsg struct {
+	gen  int
+	page domain.SearchPage
 }
 
 type errMsg struct {
@@ -93,6 +101,16 @@ const (
 	modePicker
 )
 
+// phase says what is out with GitHub. A new search replaces the list, so a
+// spinner stands in for it; more of the same search leaves the list up.
+type phase uint8
+
+const (
+	phaseIdle phase = iota
+	phaseSearching
+	phaseMore
+)
+
 type Model struct {
 	src Source
 
@@ -107,6 +125,11 @@ type Model struct {
 	cursor FilterID
 
 	items []domain.WorkItem
+	// found is the query items came from. It is not always query(): a filter
+	// can have changed since, or a newer search failed and left these up.
+	found string
+	// next is where the page after items starts, empty when there is none.
+	next string
 	// sel is the cursor into items, drawn by the result pane.
 	sel int
 
@@ -116,8 +139,8 @@ type Model struct {
 
 	// gen counts the searches started. An answer that names an older one is
 	// dropped, which is what a query the user has since changed means.
-	gen     int
-	loading bool
+	gen   int
+	phase phase
 
 	// notice is what GitHub said about a query it would not run. The tab
 	// keeps its filters and its last results; the user edits and tries again.
@@ -158,7 +181,7 @@ type Model struct {
 func New(src Source) Model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	return Model{src: src, loading: true, spin: s, open: browser.Open}
+	return Model{src: src, phase: phaseSearching, spin: s, open: browser.Open}
 }
 
 // Capturing says every key belongs to the field or the raw editor while
@@ -200,9 +223,38 @@ func (m Model) Refresh() (Model, tea.Cmd) {
 
 func (m Model) startSearch() (Model, tea.Cmd) {
 	m.gen++
-	m.loading = true
+	m.phase = phaseSearching
 	m.notice = ""
 	return m, runSearch(m.src, m.query(), m.gen)
+}
+
+// canLoadMore says j has no row left to move to and GitHub has more of them.
+func (m Model) canLoadMore() bool {
+	return m.phase == phaseIdle && m.next != "" && m.sel == len(m.items)-1
+}
+
+// loadMore asks for the page after the last one loaded. It keeps gen, so that
+// a search started while the page is out drops it.
+func (m Model) loadMore() (Model, tea.Cmd) {
+	m.phase = phaseMore
+	m.notice = ""
+	return m, runMore(m.src, m.found, m.next, m.gen)
+}
+
+// appendNew adds the items of a later page that are not listed yet. The
+// results can move between two requests, and one page's last row then comes
+// back as the next one's first.
+func appendNew(items, more []domain.WorkItem) []domain.WorkItem {
+	listed := make(map[domain.ItemRef]bool, len(items))
+	for _, it := range items {
+		listed[it.Ref] = true
+	}
+	for _, it := range more {
+		if !listed[it.Ref] {
+			items = append(items, it)
+		}
+	}
+	return items
 }
 
 func runSearch(src searcher, query string, gen int) tea.Cmd {
@@ -211,7 +263,17 @@ func runSearch(src searcher, query string, gen int) tea.Cmd {
 		if err != nil {
 			return errMsg{gen: gen, err: err}
 		}
-		return itemsMsg{gen: gen, items: page.Items}
+		return itemsMsg{gen: gen, query: query, page: page}
+	}
+}
+
+func runMore(src searcher, query, after string, gen int) tea.Cmd {
+	return func() tea.Msg {
+		page, err := src.SearchItems(context.Background(), query, after)
+		if err != nil {
+			return errMsg{gen: gen, err: err}
+		}
+		return moreMsg{gen: gen, page: page}
 	}
 }
 
@@ -290,18 +352,29 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.items = msg.items
-		m.loading = false
+		m.items = msg.page.Items
+		m.found = msg.query
+		m.next = msg.page.Next
+		m.phase = phaseIdle
 		m.fetchedAt = time.Now()
 		if m.sel >= len(m.items) {
 			m.sel = max(len(m.items)-1, 0)
 		}
 		return m, nil
+	case moreMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
+		m.items = appendNew(m.items, msg.page.Items)
+		m.next = msg.page.Next
+		m.phase = phaseIdle
+		m.fetchedAt = time.Now()
+		return m, nil
 	case errMsg:
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.loading = false
+		m.phase = phaseIdle
 		if domain.IsFatal(msg.err) {
 			return m, func() tea.Msg { return FatalMsg{Err: msg.err} }
 		}
@@ -449,6 +522,9 @@ func (m Model) handleFilterKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 func (m Model) handleResultKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch msg.String() {
 	case "j", "down":
+		if m.canLoadMore() {
+			return m.loadMore()
+		}
 		if m.sel < len(m.items)-1 {
 			m.sel++
 		}

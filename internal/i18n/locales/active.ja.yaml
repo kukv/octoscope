@@ -309,6 +309,8 @@ footer:
     quit:
       other: "q:終了"
   search:
+    more:
+      other: "j:続きを取得"
     field:
       other: "j/k:項目"
     cycle:

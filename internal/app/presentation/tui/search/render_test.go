@@ -7,18 +7,26 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/text/language"
 
 	"github.com/kukv/octoscope/internal/app/domain"
+	"github.com/kukv/octoscope/internal/i18n"
 )
 
 // sized is a model with results in it, at the width the test cares about.
 func sized(t *testing.T, width int, items []domain.WorkItem) Model {
 	t.Helper()
 
-	m := New(&fakeSource{items: items})
+	return sizedPage(t, width, domain.SearchPage{Items: items})
+}
+
+func sizedPage(t *testing.T, width int, page domain.SearchPage) Model {
+	t.Helper()
+
+	m := New(&fakeSource{items: page.Items, next: page.Next})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
 	m = next
-	next, _ = m.Update(itemsMsg{gen: m.gen, items: items})
+	next, _ = m.Update(itemsMsg{gen: m.gen, page: page})
 	return next
 }
 
@@ -93,30 +101,81 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 	}
 }
 
-// Fifty is the cap the search asks for, so a full page may have been cut
-// short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
+// The plus comes from GitHub saying there is more, not from a number this
+// package keeps: fifty results can be all there is, and a page can be any
+// size.
+func TestThePlusMeansGitHubHasMore(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, 50))
-	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
+	for _, tt := range []struct {
+		name  string
+		items int
+		next  string
+		query string
+		badge string
+	}{
+		{"a full page that is all there is", 50, "", "50 results", "Results 50"},
+		{"a full page with more behind it", 50, "P2", "50+ results", "Results 50+"},
+		{"a short page with more behind it", 3, "P2", "3+ results", "Results 3+"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := sizedPage(t, 120, domain.SearchPage{Items: make([]domain.WorkItem, tt.items), Next: tt.next})
+			lines := strings.Split(ansi.Strip(m.View()), "\n")
+			if !strings.HasSuffix(lines[0], " "+tt.query) {
+				t.Errorf("the query row ends %q, want %q", lines[0], tt.query)
+			}
+			if got := strings.TrimSpace(lines[2]); !strings.HasSuffix(got, tt.badge) {
+				t.Errorf("the result heading is %q, want it to end %q", got, tt.badge)
+			}
+		})
 	}
 }
 
-// The capped count is one catalogue string, not a number glued to a word cut
-// out of another one: a catalogue that put the unit first would silently lose
-// it.
-func TestTheCappedCountComesFromOneString(t *testing.T) {
+// Nothing else on screen says that j does more than move there. Eighty
+// columns is where the bar starts dropping hints.
+func TestTheLastRowOffersMore(t *testing.T) {
+	for _, lang := range goldenLanguages {
+		t.Run(lang.name, func(t *testing.T) {
+			i18n.SetLanguage(lang.tag)
+			t.Cleanup(func() { i18n.SetLanguage(language.English) })
+
+			more := i18n.T("footer.search.more")
+			m := sizedPage(t, 80, domain.SearchPage{Items: prs(1, 2), Next: "P2"})
+			if strings.Contains(m.View(), more) {
+				t.Errorf("offered above the last row, where j only moves:\n%s", m.View())
+			}
+			m, _ = press(m, "j")
+			if !strings.Contains(m.View(), more) {
+				t.Errorf("not offered on the last row:\n%s", m.View())
+			}
+
+			last := sized(t, 80, prs(1))
+			if strings.Contains(last.View(), more) {
+				t.Errorf("offered with nothing more to load:\n%s", last.View())
+			}
+		})
+	}
+}
+
+// A page takes seconds to arrive, and the rows already loaded are what the
+// user is reading.
+func TestFetchingMoreKeepsTheRows(t *testing.T) {
 	t.Parallel()
 
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
+	m, _ := press(onLastRow(t, twoPages()), "j")
 	view := m.View()
-	if !strings.Contains(view, "50+") {
-		t.Errorf("the capped count is missing:\n%s", view)
+	for _, want := range []string{"#1", "#2", i18n.T("common.loading")} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is not on screen while more is fetched:\n%s", want, view)
+		}
 	}
-	if strings.Contains(view, "50+  ") {
-		t.Errorf("the capped count has a hole where a word was cut out:\n%s", view)
+	if strings.Contains(view, i18n.T("footer.search.more")) {
+		t.Errorf("more is offered while it is being fetched:\n%s", view)
+	}
+	if got := len(strings.Split(view, "\n")); got != 40 {
+		t.Errorf("the view is %d rows, want 40", got)
 	}
 }
 

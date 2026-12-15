@@ -84,9 +84,9 @@ search:
     other: "Results"
   no_results:
     other: "Nothing matched this search"
-  # The result count, under the cap a search asks for. Above the cap,
-  # result_count_capped is shown instead: a full page may have been cut
-  # short, so its count is not a real quantity to pluralize on.
+  # How many results are loaded. While GitHub has more of them,
+  # result_count_capped is shown instead: the count is not the search's own,
+  # so it is not a real quantity to pluralize on.
   result_count:
     one: "{{.Count}} result"
     other: "{{.Count}} results"
@@ -320,6 +320,8 @@ footer:
     quit:
       other: "q:quit"
   search:
+    more:
+      other: "j:load more"
     field:
       other: "j/k:field"
     cycle:
