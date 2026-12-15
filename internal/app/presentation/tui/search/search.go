@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -551,10 +552,62 @@ func (m Model) handleFieldKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.raw = ""
 		m.mode = modeBrowse
 		return m.startSearch()
+	case "tab", "down":
+		return m.stepCandidate(1), nil
+	case "shift+tab", "up":
+		return m.stepCandidate(-1), nil
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
+}
+
+// candidates is what the named repository offers for the filter under the
+// cursor, and nil for a filter it offers nothing for. An answer kept for a
+// repository that repo: no longer names is not offered either: "no repo:,
+// no candidates" applies to what is shown as much as to what is fetched. A
+// login has no colour of its own, so an author is a label without one.
+func (m Model) candidates() []domain.Label {
+	repo := m.filters.Value(FilterRepo)
+	switch m.cursor {
+	case FilterLabel:
+		if m.labelCandidatesRepo == repo {
+			return m.labelCandidates
+		}
+	case FilterAuthor:
+		if m.authorCandidatesRepo == repo {
+			cs := make([]domain.Label, len(m.authorCandidates))
+			for i, u := range m.authorCandidates {
+				cs[i].Name = u
+			}
+			return cs
+		}
+	}
+	return nil
+}
+
+// chosenCandidate is the candidate the filter under the cursor is set to, or
+// -1 for none. While the field is open, what it holds is what counts.
+func (m Model) chosenCandidate(cs []domain.Label) int {
+	v := m.filters.Value(m.cursor)
+	if m.mode == modeField {
+		v = m.input.Value()
+	}
+	return slices.IndexFunc(cs, func(c domain.Label) bool { return c.Name == v })
+}
+
+// stepCandidate puts the next candidate (by 1) or the previous one (by -1)
+// into the field, and stops at either end. enter and esc mean what they do
+// for a typed value.
+func (m Model) stepCandidate(by int) Model {
+	cs := m.candidates()
+	i := m.chosenCandidate(cs) + by
+	if i < 0 || i >= len(cs) {
+		return m
+	}
+	m.input.SetValue(cs[i].Name)
+	m.input.CursorEnd()
+	return m
 }
 
 func (m Model) handleRawKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {

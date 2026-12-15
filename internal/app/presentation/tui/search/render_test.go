@@ -284,3 +284,68 @@ func TestThePickerWindowFollowsTheCursor(t *testing.T) {
 		t.Errorf("the selected row scrolled out of view:\n%s", m.View())
 	}
 }
+
+// chipLine is the row the chips are drawn on, the last of the filter pane.
+func chipLine(m Model) string {
+	lines := m.filterPane()
+	return ansi.Strip(lines[len(lines)-1])
+}
+
+// More candidates than the pane is wide are only reachable if the row
+// follows the chosen one.
+func TestAChosenCandidateIsAlwaysOnScreen(t *testing.T) {
+	t.Parallel()
+
+	var labels []domain.Label
+	for _, n := range []string{"bug", "documentation", "duplicate", "質問", "enhancement", "good first issue", "wontfix"} {
+		labels = append(labels, domain.Label{Name: n, Color: "d73a4a"})
+	}
+	m := onCandidates(t, &fakeSource{labels: labels}, FilterLabel)
+	step := func(key, want string) {
+		t.Helper()
+		m, _ = press(m, key)
+		line := chipLine(m)
+		if !strings.Contains(line, "▸ "+want+" ") {
+			t.Errorf("%s: %q is chosen but not marked on %q", key, want, line)
+		}
+		if got := ansi.StringWidth(line); got > filterPaneWidth {
+			t.Errorf("%s: the chips take %d columns, the pane has %d: %q", key, got, filterPaneWidth, line)
+		}
+	}
+	for _, l := range labels {
+		step("tab", l.Name)
+	}
+	for i := len(labels) - 2; i >= 0; i-- {
+		step("shift+tab", labels[i].Name)
+	}
+}
+
+func TestALongCandidateIsCutToThePane(t *testing.T) {
+	t.Parallel()
+
+	m := onCandidates(t, &fakeSource{labels: []domain.Label{{Name: strings.Repeat("長", 40)}}}, FilterLabel)
+	for _, key := range []string{"", "tab"} {
+		if key != "" {
+			m, _ = press(m, key)
+		}
+		line := chipLine(m)
+		if !strings.Contains(line, "長") {
+			t.Errorf("after %q: the candidate is not drawn: %q", key, line)
+		}
+		if got := ansi.StringWidth(line); got > filterPaneWidth {
+			t.Errorf("after %q: the chip takes %d columns, the pane has %d", key, got, filterPaneWidth)
+		}
+	}
+}
+
+// The mark stays on the chip the filter is set to once the field closes.
+func TestTheCommittedCandidateStaysMarked(t *testing.T) {
+	t.Parallel()
+
+	m := onCandidates(t, &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "docs"}}}, FilterLabel)
+	m, _ = press(m, "tab")
+	m, _ = press(m, "enter")
+	if line := chipLine(m); !strings.Contains(line, "▸ bug ") {
+		t.Errorf("the chip in effect is not marked: %q", line)
+	}
+}

@@ -118,6 +118,14 @@ func press(m Model, key string) (Model, tea.Cmd) {
 		return m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	case "ctrl+o":
 		return m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	case "tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	case "shift+tab":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	case "down":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	case "up":
+		return m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	default:
 		return m.Update(tea.KeyPressMsg{Code: []rune(key)[0], Text: key})
 	}
@@ -1042,5 +1050,136 @@ func TestSavedPickerBarListsEveryKey(t *testing.T) {
 		if want := i18n.T(id); !strings.Contains(bar, want) {
 			t.Errorf("the picker's bar %q lacks %q", bar, want)
 		}
+	}
+}
+
+// onCandidates is a tab wide enough for the filter pane, with the named
+// repository's answer in and id's field open on it.
+func onCandidates(t *testing.T, src *fakeSource, id FilterID) Model {
+	t.Helper()
+
+	m := New(src)
+	m, _ = m.Update(windowSize(120))
+	m = open(t, m)
+	m = withRepo(t, m)
+	m = resolveCandidates(t, m, id)
+	m, _ = press(m, "enter")
+	if m.mode != modeField {
+		t.Fatalf("setup: mode = %v, want the field", m.mode)
+	}
+	return m
+}
+
+func TestAChosenLabelReachesTheQuery(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "good first issue"}}}
+	m := onCandidates(t, src, FilterLabel)
+	m, _ = press(m, "tab")
+	m, _ = press(m, "tab")
+	m, cmd := press(m, "enter")
+	m = resolve(t, m, cmd)
+
+	if want := `is:open repo:kukv/octoscope label:"good first issue"`; src.query != want {
+		t.Errorf("searched for %q, want %q", src.query, want)
+	}
+	if m.Capturing() {
+		t.Error("the field is still open after enter")
+	}
+}
+
+func TestAChosenAuthorReachesTheQuery(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{users: []string{"octocat", "hubot"}}
+	m := onCandidates(t, src, FilterAuthor)
+	m, _ = press(m, "tab")
+	m, cmd := press(m, "enter")
+	resolve(t, m, cmd)
+
+	if want := "is:open repo:kukv/octoscope author:octocat"; src.query != want {
+		t.Errorf("searched for %q, want %q", src.query, want)
+	}
+}
+
+// Choosing starts from whatever the field holds, and stops at both ends the
+// way the add dialog's suggestions do.
+func TestChoosingMovesFromWhatTheFieldHolds(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		typed string
+		keys  []string
+		want  string
+	}{
+		{"tab enters on the first", "", []string{"tab"}, "bug"},
+		{"tab stops at the last", "", []string{"tab", "tab", "tab", "tab"}, "wontfix"},
+		{"shift+tab goes back", "", []string{"tab", "tab", "shift+tab"}, "bug"},
+		{"shift+tab stops at the first", "", []string{"tab", "shift+tab", "shift+tab"}, "bug"},
+		{"shift+tab with nothing chosen", "", []string{"shift+tab"}, ""},
+		{"the arrows do the same", "", []string{"down", "down", "up"}, "bug"},
+		{"tab goes on from a typed name", "bug", []string{"tab"}, "docs"},
+		{"tab replaces what matches nothing", "zz", []string{"tab"}, "bug"},
+		{"typing goes on from a chosen name", "", []string{"tab", "s"}, "bugs"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "docs"}, {Name: "wontfix"}}}
+			m := typeInto(onCandidates(t, src, FilterLabel), tt.typed)
+			for _, k := range tt.keys {
+				m, _ = press(m, k)
+			}
+			if got := m.input.Value(); got != tt.want {
+				t.Errorf("the field holds %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEscapeAfterChoosingKeepsTheFilter(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{labels: []domain.Label{{Name: "bug"}, {Name: "docs"}}}
+	m := onCandidates(t, src, FilterLabel)
+	m, _ = press(m, "tab")
+	m, cmd := press(m, "enter")
+	m = resolve(t, m, cmd)
+
+	m, _ = press(m, "enter")
+	m, _ = press(m, "tab")
+	m, _ = press(m, "esc")
+	if got := m.filters.Value(FilterLabel); got != "bug" {
+		t.Errorf("the filter is %q after esc, want the committed %q", got, "bug")
+	}
+}
+
+// A filter GitHub lists nothing for has nothing to step onto, so tab must
+// not touch what was typed and the bar must not offer it.
+func TestTabWithoutCandidatesKeepsWhatWasTyped(t *testing.T) {
+	t.Parallel()
+
+	m := onCandidates(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	m, _ = press(m, "esc")
+	m = onFilter(t, m, FilterOrg)
+	m, _ = press(m, "enter")
+	m = typeInto(m, "kukv")
+	m, _ = press(m, "tab")
+
+	if got := m.input.Value(); got != "kukv" {
+		t.Errorf("the field holds %q after tab, want what was typed", got)
+	}
+	if bar := ansi.Strip(m.keyBar()); strings.Contains(bar, "tab:") {
+		t.Errorf("the bar offers tab with nothing to step onto: %q", bar)
+	}
+}
+
+// The field opens no help, so its bar is the only place tab is written.
+func TestTheFieldBarNamesTheCandidateKey(t *testing.T) {
+	m := onCandidates(t, &fakeSource{labels: []domain.Label{{Name: "bug"}}}, FilterLabel)
+	want := "esc:cancel  enter:apply  tab:candidates"
+	if bar := ansi.Strip(m.keyBar()); bar != want {
+		t.Errorf("the bar is %q, want %q", bar, want)
 	}
 }

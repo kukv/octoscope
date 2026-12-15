@@ -118,6 +118,19 @@ func TestGolden(t *testing.T) {
 				candidates.fetchedAt = goldenFetchedAt
 				record("search_candidates", candidates.View())
 
+				// The field is opened before the window is sized for the same
+				// reason the cursor is moved there first.
+				choosing := New(&fakeSource{items: goldenItems(), labels: goldenLabels()})
+				choosing = open(t, choosing)
+				choosing = withRepo(t, choosing)
+				choosing = resolveCandidates(t, choosing, FilterLabel)
+				choosing, _ = press(choosing, "enter")
+				choosing, _ = press(choosing, "tab")
+				choosing, _ = press(choosing, "tab")
+				choosing, _ = choosing.Update(windowSize(w))
+				choosing.fetchedAt = goldenFetchedAt
+				record("search_choosing", choosing.View())
+
 				picker := saveQuery(t, loaded, "urgent", "is:open label:urgent")
 				picker = saveQuery(t, picker, "自分のPR", "author:kukv")
 				picker, _ = press(picker, "ctrl+o")

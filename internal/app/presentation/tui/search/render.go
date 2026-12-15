@@ -166,8 +166,9 @@ func (m Model) keyBarHelp() string {
 //
 // While a field or the raw editor is open, every other key types into it
 // (.claude/rules/tui.md: mode, not a bool, decides what is drawn), so the
-// bar names only the way out and the way to confirm. esc leads because
-// FitKeyBar never drops the first hint: it is the only way out.
+// bar names only the way out, the way to confirm and, when the field has
+// candidates, the way onto them. esc leads because FitKeyBar never drops the
+// first hint: it is the only way out.
 func (m Model) Hints() []string {
 	if m.mode == modePicker {
 		return []string{
@@ -178,7 +179,11 @@ func (m Model) Hints() []string {
 		}
 	}
 	if m.Capturing() {
-		return []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		hints := []string{i18n.T("footer.search.cancel"), i18n.T("footer.search.apply")}
+		if m.mode == modeField && len(m.candidates()) > 0 {
+			hints = append(hints, i18n.T("footer.search.candidates"))
+		}
+		return hints
 	}
 	if m.pane == paneResults {
 		hints := []string{i18n.T("footer.search.move"), i18n.T("footer.search.open")}
@@ -228,61 +233,47 @@ func (m Model) filterPane() []string {
 }
 
 // candidateChips is the chip row for whichever filter the cursor is on, or
-// empty while the cursor is elsewhere, the raw editor is open, nothing has
-// arrived yet for the named repository, or repo: has since changed or been
-// cleared: "no repo:, no candidates" applies to what is drawn as much as to
-// what is fetched, so a cached answer for a repository that is no longer
-// named must not still be on screen.
+// empty while the raw editor is open or there is nothing to offer.
 func (m Model) candidateChips() string {
 	if m.mode == modeRaw || m.pane != paneFilters {
 		return ""
 	}
-	repo := m.filters.Value(FilterRepo)
-	switch m.cursor {
-	case FilterLabel:
-		if m.labelCandidatesRepo != repo {
-			return ""
-		}
-		return labelChips(m.labelCandidates, filterPaneWidth)
-	case FilterAuthor:
-		if m.authorCandidatesRepo != repo {
-			return ""
-		}
-		return authorChips(m.authorCandidates, filterPaneWidth)
-	}
-	return ""
+	cs := m.candidates()
+	return chips(cs, m.chosenCandidate(cs), filterPaneWidth)
 }
 
-// labelChips draws a repository's labels as chips in the colour GitHub gave
-// them, the same "drop whatever does not fit" rule internal/app/presentation/tui/repo's
-// badges() uses for the same reason: a wrapped chip row would push the rest
-// of the pane down by an amount that depends on the repository.
-func labelChips(labels []domain.Label, room int) string {
-	var b strings.Builder
-	for _, l := range labels {
-		text := " " + l.Name + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
-			break
-		}
-		b.WriteString(" " + theme.Badge(l.Color).Render(text))
-		room -= cost
+// chips draws the candidates that fit in room columns, in the colour GitHub
+// gave them; whatever does not fit is dropped, since a wrapped row would
+// push the rest of the pane down by an amount that depends on the
+// repository. The row starts as far along as it takes to keep the chosen one
+// on it. The mark stands in the space between chips, so it costs no width,
+// and it is a character because a chip's own background hides the selected
+// row's.
+func chips(cs []domain.Label, chosen, room int) string {
+	texts := make([]string, len(cs))
+	costs := make([]int, len(cs))
+	for i, c := range cs {
+		texts[i] = " " + layout.Clip(c.Name, room-3) + " " // 3: these two spaces and the one between chips
+		costs[i] = ansi.StringWidth(texts[i]) + 1
 	}
-	return b.String()
-}
 
-// authorChips draws logins the same way. A login has no colour of its own;
-// theme.Badge falls back to its muted style for an unusable hex.
-func authorChips(users []string, room int) string {
-	var b strings.Builder
-	for _, u := range users {
-		text := " " + u + " "
-		cost := ansi.StringWidth(text) + 1
-		if cost > room {
-			break
+	first := max(chosen, 0)
+	if chosen > 0 {
+		used := costs[chosen]
+		for first > 0 && used+costs[first-1] <= room {
+			first--
+			used += costs[first]
 		}
-		b.WriteString(" " + theme.Badge("").Render(text))
-		room -= cost
+	}
+
+	var b strings.Builder
+	for i := first; i < len(cs) && costs[i] <= room; i++ {
+		gap := " "
+		if i == chosen {
+			gap = "▸"
+		}
+		b.WriteString(gap + theme.Badge(cs[i].Color).Render(texts[i]))
+		room -= costs[i]
 	}
 	return b.String()
 }
