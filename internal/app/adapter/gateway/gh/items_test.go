@@ -37,6 +37,7 @@ type fakeBackend struct {
 	searchRepos     func(ctx context.Context, query string, limit int) ([]github.Repository, error)
 	listOwnRepos    func(ctx context.Context, owner string, limit int) ([]github.Repository, error)
 	searchItems     func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchPage      func(ctx context.Context, query, after string) (gql.SearchResults, error)
 	repoCounts      func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 
 	addPRComment       func(ctx context.Context, repo string, number int, body string) error

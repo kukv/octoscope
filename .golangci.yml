@@ -350,10 +350,12 @@ linters:
       # EditPRLabels/EditIssueLabels/EditPRAssignees/EditIssueAssignees pairs
       # writes.go dispatches between; in items.go and lists.go: GetPR,
       # GetIssue, ListPRs and ListIssues, which stopped being overridden when
-      # the domain-typed versions were deleted). Those calls are deliberately
-      # explicit: they are the gateway calling its own backend, not a caller
-      # reaching through promotion (see the package comment in backend.go).
-      - path: internal/app/adapter/gateway/gh/(review|writes|items|lists)\.go
+      # the domain-typed versions were deleted; in work.go: SearchPage, which
+      # the domain-typed SearchItems pages through). Those calls are
+      # deliberately explicit: they are the gateway calling its own backend,
+      # not a caller reaching through promotion (see the package comment in
+      # backend.go).
+      - path: internal/app/adapter/gateway/gh/(review|writes|items|lists|work)\.go
         linters:
           - staticcheck
         text: "QF1008"

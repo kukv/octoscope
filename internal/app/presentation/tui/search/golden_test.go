@@ -106,6 +106,23 @@ func TestGolden(t *testing.T) {
 				empty := goldenModel(t, w, nil)
 				record("search_empty", empty.View())
 
+				// The first page of a search with more to come, with the
+				// cursor on its last row and the page after it out: the
+				// count is GitHub's, the badge says how much of it is loaded,
+				// and the spinner sits beside it rather than over the rows.
+				paged := New(&fakeSource{pages: map[domain.SearchCursor]domain.SearchPage{
+					"": {Items: goldenItems(), Total: 1234, Next: "page-2"},
+				}})
+				paged = open(t, paged)
+				paged, _ = paged.Update(windowSize(w))
+				paged.fetchedAt = goldenFetchedAt
+				paged, _ = press(paged, "l")
+				paged, _ = press(paged, "j")
+				if paged.fetching != fetchMore {
+					t.Fatal("the paged state did not ask for the next page")
+				}
+				record("search_paged", paged.View())
+
 				// The cursor is moved to FilterLabel and the fetch resolved
 				// before the window is sized, since a narrow width would
 				// otherwise send j/k to the result pane instead of the

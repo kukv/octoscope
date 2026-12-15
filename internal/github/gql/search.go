@@ -13,10 +13,29 @@ var workQuery string
 
 type workResponse struct {
 	Data struct {
-		Results struct {
-			Nodes []SearchItem `json:"nodes"`
-		} `json:"results"`
+		Results searchConnection `json:"results"`
 	} `json:"data"`
+}
+
+// searchConnection is what work.graphql selects on the search itself, around
+// the nodes.
+type searchConnection struct {
+	IssueCount int `json:"issueCount"`
+	PageInfo   struct {
+		HasNextPage bool   `json:"hasNextPage"`
+		EndCursor   string `json:"endCursor"`
+	} `json:"pageInfo"`
+	Nodes []SearchItem `json:"nodes"`
+}
+
+// SearchResults is one page of a search. IssueCount is every match, which
+// can run past what GitHub lets a search page through; HasNextPage says
+// whether EndCursor can be asked for again.
+type SearchResults struct {
+	Items       []SearchItem
+	IssueCount  int
+	HasNextPage bool
+	EndCursor   string
 }
 
 // SearchItem is one row of a GitHub issue search, as work.graphql selects it.
@@ -99,23 +118,46 @@ type CheckContext struct {
 	State      string `json:"state"`
 }
 
-// SearchItems runs one GitHub issue search and returns what it found. The
+// SearchItems runs one GitHub issue search and returns its first page: the
+// Work board's columns, which never ask for a second.
+func (c *Client) SearchItems(ctx context.Context, search string) ([]SearchItem, error) {
+	page, err := c.SearchPage(ctx, search, "")
+	if err != nil {
+		return nil, err
+	}
+	return page.Items, nil
+}
+
+// SearchPage runs one GitHub issue search and returns the page that starts
+// at after, the EndCursor of the page before; empty asks for the first. The
 // query is the user's, so a rejected one is an ordinary failure to report
 // rather than a broken document.
 //
 // There is no partial body worth salvaging, unlike RepoCounts: a search has
 // one result set, and half of one would be read as "that is all there is".
 // The error carries what GitHub said, which is what a user has to act on.
-func (c *Client) SearchItems(ctx context.Context, search string) ([]SearchItem, error) {
-	out, err := c.Read(ctx, workQuery, S("search", search))
+func (c *Client) SearchPage(ctx context.Context, search, after string) (SearchResults, error) {
+	vars := []Var{S("search", search)}
+	// after is left out rather than sent empty: null is what asks for the
+	// first page, and "" is a cursor GitHub never handed out.
+	if after != "" {
+		vars = append(vars, S("after", after))
+	}
+	out, err := c.Read(ctx, workQuery, vars...)
 	if err != nil {
-		return nil, err
+		return SearchResults{}, err
 	}
 	var resp workResponse
 	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, fmt.Errorf("parse search: %w", err)
+		return SearchResults{}, fmt.Errorf("parse search: %w", err)
 	}
-	return resp.Data.Results.Nodes, nil
+	r := resp.Data.Results
+	return SearchResults{
+		Items:       r.Nodes,
+		IssueCount:  r.IssueCount,
+		HasNextPage: r.PageInfo.HasNextPage,
+		EndCursor:   r.PageInfo.EndCursor,
+	}, nil
 }
 
 func (n SearchItem) StatusCheckRollup() CheckRollup {

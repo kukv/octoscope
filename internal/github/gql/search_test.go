@@ -171,13 +171,13 @@ func jsonNames(t reflect.Type) []string {
 }
 
 // TestTheQueryAsksForEveryFieldWeParse ties work.graphql to the structs
-// ListWorkSection unmarshals into. A field the query stops selecting still parses,
+// SearchPage unmarshals into. A field the query stops selecting still parses,
 // as a zero value that looks like real data -- an empty title, a draft that
 // is never a draft -- and no other test notices.
 func TestTheQueryAsksForEveryFieldWeParse(t *testing.T) {
 	t.Parallel()
 
-	names := jsonNames(reflect.TypeOf(SearchItem{}))
+	names := jsonNames(reflect.TypeOf(searchConnection{}))
 	names = append(names, jsonNames(reflect.TypeOf(CheckContext{}))...)
 	if len(names) < 15 {
 		t.Fatalf("walked only %d fields (%v); the walk is not reaching the nested structs", len(names), names)
@@ -409,5 +409,105 @@ func TestSearchItemsParsesARecordedSearch(t *testing.T) {
 	// open ones. A recording that lost that would stop testing the state.
 	if len(states) < 2 {
 		t.Errorf("the recording holds only %v; re-record it over open and closed items", states)
+	}
+}
+
+const pagedJSON = `{"data":{"results":{
+  "issueCount":123,
+  "pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29yOjUw"},
+  "nodes":[
+    {"__typename":"Issue","number":7,"title":"an issue","state":"OPEN",
+     "url":"https://github.com/kukv/octoscope/issues/7",
+     "updatedAt":"2026-09-05T12:00:00Z","author":{"login":"kukv"},
+     "repository":{"nameWithOwner":"kukv/octoscope"}}
+]}}}`
+
+// The Search tab's count and its "there is more" both come from the answer:
+// issueCount is every match, pageInfo says whether another page can be asked
+// for. Losing either puts a guess back on screen.
+func TestASearchPageCarriesTheTotalAndTheNextCursor(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{body: []byte(pagedJSON)}
+	page, err := f.client().SearchPage(t.Context(), "is:open", "")
+	if err != nil {
+		t.Fatalf("SearchPage: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Number != 7 {
+		t.Errorf("items = %+v, want the one node", page.Items)
+	}
+	if page.IssueCount != 123 {
+		t.Errorf("IssueCount = %d, want 123", page.IssueCount)
+	}
+	if !page.HasNextPage || page.EndCursor != "Y3Vyc29yOjUw" {
+		t.Errorf("page info = %v %q, want the next page and its cursor", page.HasNextPage, page.EndCursor)
+	}
+}
+
+// null is what asks GitHub for the first page; an empty after is a cursor
+// it never handed out.
+func TestTheFirstPageSendsNoCursor(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{body: []byte(pagedJSON)}
+	if _, err := f.client().SearchPage(t.Context(), "is:open", ""); err != nil {
+		t.Fatalf("SearchPage: %v", err)
+	}
+	for _, v := range f.vars[0] {
+		if v.Name == "after" {
+			t.Errorf("the first page sent after=%q", v.Str)
+		}
+	}
+}
+
+// A page past the first starts where the one before it ended. Sending the
+// search without the cursor would answer with the first page again, and the
+// tab would append the same fifty items a second time.
+func TestALaterPageSendsTheCursorItWasGiven(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{body: []byte(pagedJSON)}
+	if _, err := f.client().SearchPage(t.Context(), "is:open", "Y3Vyc29yOjUw"); err != nil {
+		t.Fatalf("SearchPage: %v", err)
+	}
+	if !slices.Contains(f.vars[0], S("after", "Y3Vyc29yOjUw")) {
+		t.Errorf("vars %v carry no after for the cursor given", f.vars[0])
+	}
+	if !slices.Contains(f.vars[0], S("search", "is:open")) {
+		t.Errorf("vars %v lost the search itself", f.vars[0])
+	}
+}
+
+// The variable the Go side sends has to be one the document declares and
+// hands to search(): an undeclared $after is a validation error, and a
+// declared one search() never reads pages nothing.
+func TestTheSearchDocumentPagesWithAfter(t *testing.T) {
+	t.Parallel()
+
+	if !regexp.MustCompile(`query\s*\([^)]*\$after:\s*String[^!]`).MatchString(querySelections) {
+		t.Errorf("work.graphql does not declare a nullable $after:\n%s", workQuery)
+	}
+	if !regexp.MustCompile(`search\([^)]*after:\s*\$after`).MatchString(querySelections) {
+		t.Errorf("work.graphql does not pass $after to search():\n%s", workQuery)
+	}
+}
+
+// The Work board still reads one page: SearchItems is the first page's
+// items, whatever else the answer carries.
+func TestSearchItemsIsTheFirstPage(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{body: []byte(pagedJSON)}
+	items, err := f.client().SearchItems(t.Context(), "is:open")
+	if err != nil {
+		t.Fatalf("SearchItems: %v", err)
+	}
+	if len(items) != 1 {
+		t.Errorf("items = %+v, want the page's one node", items)
+	}
+	for _, v := range f.vars[0] {
+		if v.Name == "after" {
+			t.Errorf("the Work board's search sent after=%q", v.Str)
+		}
 	}
 }

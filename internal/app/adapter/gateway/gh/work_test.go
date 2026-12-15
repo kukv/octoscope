@@ -11,17 +11,22 @@ import (
 	"github.com/kukv/octoscope/internal/github/gql"
 )
 
-// fakeCrossRepoLister answers SearchItems and RepoCounts with whatever a
-// test set. Embedding the nil backend panics loudly if a test calls a method
-// it did not mean to exercise.
+// fakeCrossRepoLister answers SearchItems, SearchPage and RepoCounts with
+// whatever a test set. Embedding the nil backend panics loudly if a test
+// calls a method it did not mean to exercise.
 type fakeCrossRepoLister struct {
 	backend
 	searchItems func(ctx context.Context, query string) ([]gql.SearchItem, error)
+	searchPage  func(ctx context.Context, query, after string) (gql.SearchResults, error)
 	repoCounts  func(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 
 func (f fakeCrossRepoLister) SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error) {
 	return f.searchItems(ctx, query)
+}
+
+func (f fakeCrossRepoLister) SearchPage(ctx context.Context, query, after string) (gql.SearchResults, error) {
+	return f.searchPage(ctx, query, after)
 }
 
 func (f fakeCrossRepoLister) RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error) {
@@ -95,17 +100,62 @@ func TestListWorkSectionRejectsASectionTheBoardDoesNotHave(t *testing.T) {
 func TestSearchItemsSendsTheQueryItWasGiven(t *testing.T) {
 	t.Parallel()
 
-	var gotQuery string
-	g := New(fakeCrossRepoLister{searchItems: func(_ context.Context, query string) ([]gql.SearchItem, error) {
-		gotQuery = query
-		return nil, nil
+	var gotQuery, gotAfter string
+	g := New(fakeCrossRepoLister{searchPage: func(_ context.Context, query, after string) (gql.SearchResults, error) {
+		gotQuery, gotAfter = query, after
+		return gql.SearchResults{}, nil
 	}})
 
-	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr"); err != nil {
+	if _, err := g.SearchItems(context.Background(), "repo:kukv/octoscope is:pr", "Y3Vyc29yOjUw"); err != nil {
 		t.Fatalf("SearchItems: %v", err)
 	}
 	if want := "repo:kukv/octoscope is:pr"; gotQuery != want {
 		t.Errorf("SearchItems sent %q, want %q", gotQuery, want)
+	}
+	if want := "Y3Vyc29yOjUw"; gotAfter != want {
+		t.Errorf("SearchItems asked for the page after %q, want %q", gotAfter, want)
+	}
+}
+
+// TestASearchPageCarriesItsTotalAndWhereTheNextOneStarts guards what the
+// Search tab draws its count from and pages with: GitHub's own total, and a
+// cursor only while GitHub says there is another page.
+func TestASearchPageCarriesItsTotalAndWhereTheNextOneStarts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		hasNext  bool
+		wantNext domain.SearchCursor
+	}{
+		{"more to come", true, "Y3Vyc29yOjUw"},
+		// GitHub still names an endCursor on the last page. Handing it on
+		// would have the tab ask for a page that comes back empty.
+		{"the last page", false, ""},
+	}
+	for _, tt := range tests {
+		g := New(fakeCrossRepoLister{searchPage: func(context.Context, string, string) (gql.SearchResults, error) {
+			return gql.SearchResults{
+				Items:       []gql.SearchItem{{Typename: "Issue", Number: 7}},
+				IssueCount:  123,
+				HasNextPage: tt.hasNext,
+				EndCursor:   "Y3Vyc29yOjUw",
+			}, nil
+		}})
+
+		page, err := g.SearchItems(context.Background(), "is:open", "")
+		if err != nil {
+			t.Fatalf("%s: SearchItems: %v", tt.name, err)
+		}
+		if len(page.Items) != 1 || page.Items[0].Ref.Number != 7 {
+			t.Errorf("%s: items = %+v, want the one node", tt.name, page.Items)
+		}
+		if page.Total != 123 {
+			t.Errorf("%s: Total = %d, want 123", tt.name, page.Total)
+		}
+		if page.Next != tt.wantNext {
+			t.Errorf("%s: Next = %q, want %q", tt.name, page.Next, tt.wantNext)
+		}
 	}
 }
 

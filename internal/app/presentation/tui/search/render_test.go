@@ -18,7 +18,7 @@ func sized(t *testing.T, width int, items []domain.WorkItem) Model {
 	m := New(&fakeSource{items: items})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
 	m = next
-	next, _ = m.Update(itemsMsg{gen: m.gen, items: items})
+	next, _ = m.Update(itemsMsg{gen: m.gen, page: domain.SearchPage{Items: items, Total: len(items)}})
 	return next
 }
 
@@ -90,33 +90,6 @@ func TestTheKeyBarSitsOnTheLastRow(t *testing.T) {
 		if got := len(strings.Split(m.View(), "\n")); got != 40 {
 			t.Errorf("%d results: the view is %d rows, want 40", n, got)
 		}
-	}
-}
-
-// Fifty is the cap the search asks for, so a full page may have been cut
-// short. Saying "50" would claim there are exactly fifty.
-func TestAFullPageSaysItMayHaveBeenCutShort(t *testing.T) {
-	t.Parallel()
-
-	m := sized(t, 120, make([]domain.WorkItem, 50))
-	if !strings.Contains(m.View(), "50+") {
-		t.Errorf("a full page does not say it may be cut short:\n%s", m.View())
-	}
-}
-
-// The capped count is one catalogue string, not a number glued to a word cut
-// out of another one: a catalogue that put the unit first would silently lose
-// it.
-func TestTheCappedCountComesFromOneString(t *testing.T) {
-	t.Parallel()
-
-	m := sized(t, 120, make([]domain.WorkItem, searchCap))
-	view := m.View()
-	if !strings.Contains(view, "50+") {
-		t.Errorf("the capped count is missing:\n%s", view)
-	}
-	if strings.Contains(view, "50+  ") {
-		t.Errorf("the capped count has a hole where a word was cut out:\n%s", view)
 	}
 }
 

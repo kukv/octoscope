@@ -19,7 +19,7 @@ import (
 // searcher runs one GitHub search. The query is built here and means
 // nothing to the layer below, which only sends it.
 type searcher interface {
-	SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error)
+	SearchItems(ctx context.Context, query string, after domain.SearchCursor) (domain.SearchPage, error)
 }
 
 // candidateSource fills the label and author chips under the filter pane:
@@ -41,9 +41,19 @@ type Source interface {
 // notice (see domain.IsFatal).
 type FatalMsg struct{ Err error }
 
+// itemsMsg is the first page of a search, and query the search it answers:
+// the filters may have changed since without being run, and the next page
+// has to be asked of the search the rows came from.
 type itemsMsg struct {
 	gen   int
-	items []domain.WorkItem
+	query string
+	page  domain.SearchPage
+}
+
+// moreMsg is a page after the first, to go under the rows already shown.
+type moreMsg struct {
+	gen  int
+	page domain.SearchPage
 }
 
 type errMsg struct {
@@ -80,6 +90,20 @@ const (
 	paneResults
 )
 
+// fetch says which search request is out, if any. A search and the page
+// after it are never both out: a search replaces the rows the page would
+// have gone under.
+type fetch int
+
+const (
+	fetchIdle fetch = iota
+	// fetchSearch is a search from its first page. The result pane shows
+	// the spinner in place of the rows.
+	fetchSearch
+	// fetchMore is the page after the rows on screen, which stay there.
+	fetchMore
+)
+
 // mode says which overlay is up: none, a typed filter's field, the raw
 // query editor, the field that names a query before it is saved, or the
 // saved-query picker. It does not stack with pane (.claude/rules/tui.md).
@@ -109,15 +133,23 @@ type Model struct {
 	items []domain.WorkItem
 	// sel is the cursor into items, drawn by the result pane.
 	sel int
+	// total is how many items GitHub says matched, items being the pages of
+	// them loaded so far. next is where the page after them starts, empty
+	// once GitHub will hand out no more; searched is the search they came
+	// from, which the next page is asked of.
+	total    int
+	next     domain.SearchCursor
+	searched string
 
 	pane  pane
 	mode  mode
 	input textinput.Model
 
 	// gen counts the searches started. An answer that names an older one is
-	// dropped, which is what a query the user has since changed means.
-	gen     int
-	loading bool
+	// dropped, which is what a query the user has since changed means. A
+	// page after the first carries the gen of the search it continues.
+	gen      int
+	fetching fetch
 
 	// notice is what GitHub said about a query it would not run. The tab
 	// keeps its filters and its last results; the user edits and tries again.
@@ -158,7 +190,7 @@ type Model struct {
 func New(src Source) Model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	return Model{src: src, loading: true, spin: s, open: browser.Open}
+	return Model{src: src, fetching: fetchSearch, spin: s, open: browser.Open}
 }
 
 // Capturing says every key belongs to the field or the raw editor while
@@ -200,18 +232,18 @@ func (m Model) Refresh() (Model, tea.Cmd) {
 
 func (m Model) startSearch() (Model, tea.Cmd) {
 	m.gen++
-	m.loading = true
+	m.fetching = fetchSearch
 	m.notice = ""
 	return m, runSearch(m.src, m.query(), m.gen)
 }
 
 func runSearch(src searcher, query string, gen int) tea.Cmd {
 	return func() tea.Msg {
-		items, err := src.SearchItems(context.Background(), query)
+		page, err := src.SearchItems(context.Background(), query, "")
 		if err != nil {
 			return errMsg{gen: gen, err: err}
 		}
-		return itemsMsg{gen: gen, items: items}
+		return itemsMsg{gen: gen, query: query, page: page}
 	}
 }
 
@@ -290,18 +322,26 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.items = msg.items
-		m.loading = false
+		m.items = msg.page.Items
+		m.total = msg.page.Total
+		m.next = msg.page.Next
+		m.searched = msg.query
+		m.fetching = fetchIdle
 		m.fetchedAt = time.Now()
 		if m.sel >= len(m.items) {
 			m.sel = max(len(m.items)-1, 0)
 		}
 		return m, nil
+	case moreMsg:
+		if msg.gen != m.gen || m.fetching != fetchMore {
+			return m, nil
+		}
+		return m.appendPage(msg.page), nil
 	case errMsg:
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		m.loading = false
+		m.fetching = fetchIdle
 		if domain.IsFatal(msg.err) {
 			return m, func() tea.Msg { return FatalMsg{Err: msg.err} }
 		}
@@ -452,7 +492,7 @@ func (m Model) handleResultKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		if m.sel < len(m.items)-1 {
 			m.sel++
 		}
-		return m, nil
+		return m.maybeMore()
 	case "k", "up":
 		if m.sel > 0 {
 			m.sel--

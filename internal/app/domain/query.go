@@ -13,3 +13,20 @@ type SavedQuery struct {
 	Name  string
 	Query string
 }
+
+// SearchCursor is where the next page of one search starts. Like a handle
+// (handle.go) it is the service's own value, passed back unread; only the
+// gateway mints one, from the page before.
+type SearchCursor string
+
+// SearchPage is one page of a search's results.
+type SearchPage struct {
+	Items []WorkItem
+	// Total is every item the service says matched. It can run past what
+	// the service will page through, so Next, not Total, says whether there
+	// is another page to ask for.
+	Total int
+	// Next is where the following page starts; empty on the last page the
+	// service will hand out.
+	Next SearchCursor
+}

@@ -66,6 +66,7 @@ type viewerFetcher interface {
 // means, is the gateway's own knowledge: the backend only runs a search.
 type crossRepoLister interface {
 	SearchItems(ctx context.Context, query string) ([]gql.SearchItem, error)
+	SearchPage(ctx context.Context, query, after string) (gql.SearchResults, error)
 	RepoCounts(ctx context.Context, repos []string) ([]gql.RepoCount, error)
 }
 

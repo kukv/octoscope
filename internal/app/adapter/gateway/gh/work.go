@@ -38,12 +38,20 @@ func (g *Gateway) ListWorkSection(ctx context.Context, s domain.WorkSection) ([]
 	return toWorkItems(nodes), nil
 }
 
-func (g *Gateway) SearchItems(ctx context.Context, query string) ([]domain.WorkItem, error) {
-	nodes, err := g.backend.SearchItems(ctx, query)
+// SearchItems runs the Search tab's query and returns the page that starts
+// at after; empty asks for the first.
+func (g *Gateway) SearchItems(ctx context.Context, query string, after domain.SearchCursor) (domain.SearchPage, error) {
+	r, err := g.backend.SearchPage(ctx, query, string(after))
 	if err != nil {
-		return nil, wrap(err)
+		return domain.SearchPage{}, wrap(err)
 	}
-	return toWorkItems(nodes), nil
+	page := domain.SearchPage{Items: toWorkItems(r.Items), Total: r.IssueCount}
+	// GitHub names an endCursor on the last page too; only hasNextPage says
+	// another page will come back with anything in it.
+	if r.HasNextPage {
+		page.Next = domain.SearchCursor(r.EndCursor)
+	}
+	return page, nil
 }
 
 func toWorkItems(nodes []gql.SearchItem) []domain.WorkItem {
