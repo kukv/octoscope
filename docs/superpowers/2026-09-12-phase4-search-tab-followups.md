@@ -126,6 +126,8 @@ label / author のチップは表示だけで、選ぶと入力欄に入る、�
 
 **直さなかった理由:** brief の範囲外で、モックアップにもその操作は無い。
 
+**#143 で足した。** 入力欄を開いて `tab` / `shift+tab` で選ぶ。
+
 ### 7. 候補の取得中に再要求を防いでいない
 
 `maybeFetchCandidates` はカーソルが `FilterLabel` / `FilterAuthor` の行に来た
