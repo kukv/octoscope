@@ -1,38 +1,68 @@
 package api
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
-// The server that builds the zip strips characters it cannot put in a path.
-// A composite action's job is named "<job> / <action>", so a job whose name
-// has a slash would never match its own directory unless the slash goes.
-func TestASlashInAJobNameIsNotInItsZipEntry(t *testing.T) {
+// GitHub's zip puts "_" where the job's name has a slash: a job named
+// "stale / stale" is the directory "stale _ stale/" and the file
+// "1_stale _ stale.txt" (cli/cli run 49707145786). A job called by a reusable
+// workflow is named "<caller> / <job>", so looking for the name with the
+// slash dropped finds nothing and the log comes back without step names.
+func TestASlashInAJobNameIsAnUnderscoreInItsZipEntry(t *testing.T) {
 	t.Parallel()
 
-	if got := logFileName("build / test"); got != "build  test" {
-		t.Errorf("logFileName = %q, want %q", got, "build  test")
+	got := logFileNames("stale / stale")
+	if len(got) == 0 || got[0] != "stale _ stale" {
+		t.Errorf("logFileNames = %q, want %q first", got, "stale _ stale")
+	}
+}
+
+// Archives made before the server started writing "_" dropped the slash
+// instead, which is the form gh looks for. A run whose archive is still in
+// that form would lose its step names if only the new form were tried.
+func TestASlashInAJobNameMayHaveBeenDroppedFromItsZipEntry(t *testing.T) {
+	t.Parallel()
+
+	if got := logFileNames("build / test"); !slices.Contains(got, "build  test") {
+		t.Errorf("logFileNames = %q, want it to include %q", got, "build  test")
 	}
 }
 
 // The server trims the name before it names the directory. A job whose name
-// was written with a space around it -- or one left behind by a stripped
-// slash -- would otherwise be looked for under a name no entry carries.
+// was written with a space around it -- or one left behind by a dropped
+// character -- would otherwise be looked for under a name no entry carries.
 func TestSpaceAroundAJobNameIsNotInItsZipEntry(t *testing.T) {
 	t.Parallel()
 
-	if got := logFileName(" build "); got != "build" {
-		t.Errorf("logFileName = %q, want %q", got, "build")
+	if got := logFileNames(" build "); !slices.Equal(got, []string{"build"}) {
+		t.Errorf("logFileNames = %q, want only %q", got, "build")
 	}
 }
 
-// A colon goes the same way: Windows cannot have one in a path.
-func TestAColonInAJobNameIsNotInItsZipEntry(t *testing.T) {
+// What a current archive does with a colon has not been checked, so a colon
+// is looked for both ways: Windows cannot have one in a path, and the server
+// either replaces it or drops it.
+func TestAColonInAJobNameIsLookedForReplacedAndDropped(t *testing.T) {
 	t.Parallel()
 
-	if got := logFileName("build: linux"); got != "build linux" {
-		t.Errorf("logFileName = %q, want %q", got, "build linux")
+	got := logFileNames("build: linux")
+	for _, want := range []string{"build_ linux", "build linux"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("logFileNames = %q, want it to include %q", got, want)
+		}
+	}
+}
+
+// A name with nothing to replace has one spelling. Listing it once per
+// combination would search the archive again for nothing.
+func TestANameWithNothingToReplaceHasOneSpelling(t *testing.T) {
+	t.Parallel()
+
+	if got := logFileNames("build"); !slices.Equal(got, []string{"build"}) {
+		t.Errorf("logFileNames = %q, want only %q", got, "build")
 	}
 }
 
@@ -44,7 +74,7 @@ func TestALongJobNameIsCutWhereTheServerCutsIt(t *testing.T) {
 
 	// Each of these is one rune, three bytes, and one UTF-16 code unit.
 	name := strings.Repeat("あ", 100)
-	got := logFileName(name)
+	got := logFileNames(name)[0]
 	if got != strings.Repeat("あ", 90) {
 		t.Errorf("logFileName cut to %d characters, want 90", len([]rune(got)))
 	}
@@ -57,7 +87,7 @@ func TestAnEmojiCountsTwiceTowardTheLimit(t *testing.T) {
 	t.Parallel()
 
 	name := strings.Repeat("😅", 50)
-	got := logFileName(name)
+	got := logFileNames(name)[0]
 	if len([]rune(got)) != 45 {
 		t.Errorf("logFileName kept %d runes, want 45", len([]rune(got)))
 	}

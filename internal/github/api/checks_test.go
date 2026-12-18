@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -618,5 +619,90 @@ func TestALogEntryPastTheLimitIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "larger than 1 MiB") {
 		t.Errorf("err = %q, want it to name the limit", err)
+	}
+}
+
+const reusableWorkflowJob = `{"id": 61, "run_id": 7, "name": "stale / stale", "status": "completed",
+	"conclusion": "failure", "steps": [
+		{"name": "Set up job", "number": 1, "conclusion": "success"},
+		{"name": "Run tests", "number": 2, "conclusion": "failure"}]}`
+
+// The entry names are the ones in the zip of cli/cli run 49707145786, whose
+// job is called "stale / stale". Without them found, the log has no step
+// names and the failed-only filter keeps everything.
+func TestAJobWithASlashInItsNameKeepsItsStepNames(t *testing.T) {
+	t.Parallel()
+
+	archive := zipOf(t, map[string]string{
+		"1_stale _ stale.txt":            "2026-12-16T09:15:20.0000000Z whole log\n",
+		"stale _ stale/1_Set up job.txt": "2026-12-16T09:15:20.0000000Z starting\n",
+		"stale _ stale/2_Run tests.txt":  "2026-12-16T09:15:22.0000000Z FAIL\n",
+	})
+
+	for _, tc := range []struct {
+		name       string
+		failedOnly bool
+		steps      []string
+	}{
+		{"all steps", false, []string{"Set up job", "Run tests"}},
+		{"failed only", true, []string{"Run tests"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, _ := serveJobLog(t, reusableWorkflowJob, archive)
+			lines, err := c.JobLog(context.Background(), "kukv/octoscope", 61, tc.failedOnly)
+			if err != nil {
+				t.Fatalf("JobLog: %v", err)
+			}
+			var steps []string
+			for _, l := range lines {
+				steps = append(steps, l.Step)
+			}
+			if !slices.Equal(steps, tc.steps) {
+				t.Errorf("steps = %q, want %q", steps, tc.steps)
+			}
+		})
+	}
+}
+
+// An archive that has no per-step entries still holds the job's whole log
+// under a top-level name, which is spelled the same way.
+func TestAJobWithASlashInItsNameFindsItsWholeLog(t *testing.T) {
+	t.Parallel()
+
+	c, got := serveJobLog(t, reusableWorkflowJob, zipOf(t, map[string]string{
+		"1_stale _ stale.txt": "2026-12-16T09:15:20.0000000Z whole log\n",
+	}))
+
+	lines, err := c.JobLog(context.Background(), "kukv/octoscope", 61, false)
+	if err != nil {
+		t.Fatalf("JobLog: %v", err)
+	}
+	if len(lines) != 1 || lines[0].Text != "whole log" {
+		t.Fatalf("lines = %+v", lines)
+	}
+	for _, r := range *got {
+		if strings.HasSuffix(r.URL.Path, "/jobs/61/logs") {
+			t.Errorf("the job's own endpoint was asked: the archive had the log")
+		}
+	}
+}
+
+// An archive written the old way, with the slash dropped, is still read.
+func TestAJobWithASlashInItsNameIsFoundInAnArchiveThatDroppedIt(t *testing.T) {
+	t.Parallel()
+
+	c, _ := serveJobLog(t, reusableWorkflowJob, zipOf(t, map[string]string{
+		"stale  stale/1_Set up job.txt": "2026-12-16T09:15:20.0000000Z starting\n",
+		"stale  stale/2_Run tests.txt":  "2026-12-16T09:15:22.0000000Z FAIL\n",
+	}))
+
+	lines, err := c.JobLog(context.Background(), "kukv/octoscope", 61, true)
+	if err != nil {
+		t.Fatalf("JobLog: %v", err)
+	}
+	if len(lines) != 1 || lines[0].Step != "Run tests" {
+		t.Fatalf("lines = %+v, want only the failed step", lines)
 	}
 }
