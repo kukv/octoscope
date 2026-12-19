@@ -19,16 +19,33 @@ import (
 // outside the basic plane takes two.
 const jobNameLimit = 90
 
-// logFileName is what a job is called inside the log archive. The server drops
-// the characters it cannot put in a path and cuts the rest short, so a job's
-// own name does not find its entry.
-func logFileName(jobName string) string {
-	name := strings.ReplaceAll(jobName, "/", "")
-	name = strings.ReplaceAll(name, ":", "")
-	if units := utf16.Encode([]rune(name)); len(units) > jobNameLimit {
-		name = string(utf16.Decode(units[:jobNameLimit]))
+// pathReplacements are the strings the server may put where it finds a
+// character it cannot put in a path. A zip made today writes "_" (a job named
+// "stale / stale" is "stale _ stale/"), while the older ones that gh was
+// written against dropped the character. Which one applies to a colon has not
+// been checked against a current archive, so both are tried.
+var pathReplacements = []string{"_", ""}
+
+// logFileNames is what a job may be called inside the log archive, the form a
+// current archive uses first. The server replaces the characters it cannot
+// put in a path and cuts the rest short, so a job's own name does not find its
+// entry.
+func logFileNames(jobName string) []string {
+	var names []string
+	for _, slash := range pathReplacements {
+		for _, colon := range pathReplacements {
+			name := strings.ReplaceAll(jobName, "/", slash)
+			name = strings.ReplaceAll(name, ":", colon)
+			if units := utf16.Encode([]rune(name)); len(units) > jobNameLimit {
+				name = string(utf16.Decode(units[:jobNameLimit]))
+			}
+			name = strings.TrimSpace(name)
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
 	}
-	return strings.TrimSpace(name)
+	return names
 }
 
 // sgr is a colour code: ESC [, parameters, m. The runner puts one around
@@ -82,8 +99,10 @@ func (c *Client) jobLogLines(ctx context.Context, repo string, j job, failedOnly
 	if ok {
 		return lines, nil
 	}
-	if f := match(zr, wholeJobPattern(j.Name)); f != nil {
-		return readEntry(f, github.UnknownStep)
+	for _, name := range logFileNames(j.Name) {
+		if f := match(zr, wholeJobPattern(name)); f != nil {
+			return readEntry(f, github.UnknownStep)
+		}
 	}
 	return c.wholeJobLog(ctx, repo, j)
 }
@@ -95,7 +114,16 @@ func stepLines(zr *zip.Reader, j job, failedOnly bool) (lines []github.LogLine, 
 	steps := slices.Clone(j.Steps)
 	slices.SortFunc(steps, func(a, b jobStep) int { return a.Number - b.Number })
 
-	dir := logFileName(j.Name)
+	for _, dir := range logFileNames(j.Name) {
+		lines, ok, err = stepLinesIn(zr, dir, steps, failedOnly)
+		if err != nil || ok {
+			return lines, ok, err
+		}
+	}
+	return nil, false, nil
+}
+
+func stepLinesIn(zr *zip.Reader, dir string, steps []jobStep, failedOnly bool) (lines []github.LogLine, ok bool, err error) {
 	for _, s := range steps {
 		f := match(zr, stepPattern(dir, s.Number))
 		if f == nil {
@@ -168,8 +196,8 @@ func stepPattern(dir string, number int) *regexp.Regexp {
 // wholeJobPattern is the top-level entry holding one job's entire log. The
 // number in front is an ordinal that says nothing about which job it is, and
 // the older Actions service puts a negative job id there instead.
-func wholeJobPattern(jobName string) *regexp.Regexp {
-	return regexp.MustCompile(fmt.Sprintf(`^-?\d+_%s\.txt$`, regexp.QuoteMeta(logFileName(jobName))))
+func wholeJobPattern(fileName string) *regexp.Regexp {
+	return regexp.MustCompile(fmt.Sprintf(`^-?\d+_%s\.txt$`, regexp.QuoteMeta(fileName)))
 }
 
 func match(zr *zip.Reader, re *regexp.Regexp) *zip.File {
