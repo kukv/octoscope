@@ -317,6 +317,8 @@ footer:
       other: "enter:入力"
     results:
       other: "l:結果へ"
+    more:
+      other: "m:続き"
     raw:
       other: "e:生クエリ"
     save:

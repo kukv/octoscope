@@ -19,7 +19,9 @@ import (
 type fakeSource struct {
 	query    string
 	searches int
+	after    domain.PageCursor
 	items    []domain.WorkItem
+	next     domain.PageCursor
 	err      error
 
 	labels    []domain.Label
@@ -30,10 +32,11 @@ type fakeSource struct {
 	authorRepo string
 }
 
-func (f *fakeSource) SearchItems(_ context.Context, query string) ([]domain.WorkItem, error) {
+func (f *fakeSource) SearchItems(_ context.Context, query string, after domain.PageCursor) (domain.SearchPage, error) {
 	f.query = query
+	f.after = after
 	f.searches++
-	return f.items, f.err
+	return domain.SearchPage{Items: f.items, Next: f.next}, f.err
 }
 
 func (f *fakeSource) ListLabels(_ context.Context, repo string) ([]domain.Label, error) {
@@ -175,7 +178,7 @@ func TestTheResultsArriveOnTheModel(t *testing.T) {
 	if len(m.items) != 1 || m.items[0].Title != "fix the thing" {
 		t.Errorf("items = %v, want the one the source returned", m.items)
 	}
-	if m.loading {
+	if m.phase != phaseIdle {
 		t.Error("still loading after the answer arrived")
 	}
 }
@@ -195,7 +198,7 @@ func TestARejectedQueryIsReportedOnTheTab(t *testing.T) {
 	if !strings.Contains(m.notice, "Invalid search query") {
 		t.Errorf("notice = %q, want what GitHub said", m.notice)
 	}
-	if m.loading {
+	if m.phase != phaseIdle {
 		t.Error("still loading after the failure arrived")
 	}
 }
@@ -223,7 +226,7 @@ func TestAnOldAnswerIsDropped(t *testing.T) {
 	m := New(src)
 	m.gen = 2
 	m.items = []domain.WorkItem{{Title: "current"}}
-	next, _ := m.Update(itemsMsg{gen: 1, items: []domain.WorkItem{{Title: "stale"}}})
+	next, _ := m.Update(itemsMsg{gen: 1, page: domain.SearchPage{Items: []domain.WorkItem{{Title: "stale"}}}})
 	if next.items[0].Title != "current" {
 		t.Errorf("items = %v, want the stale answer dropped", next.items)
 	}
@@ -1041,6 +1044,185 @@ func TestSavedPickerBarListsEveryKey(t *testing.T) {
 	for _, id := range []string{"footer.search.cancel", "footer.search.apply", "footer.search.remove", "footer.search.move"} {
 		if want := i18n.T(id); !strings.Contains(bar, want) {
 			t.Errorf("the picker's bar %q lacks %q", bar, want)
+		}
+	}
+}
+
+// numbered is n results told apart by their number, the first of them from.
+func numbered(from, n int) []domain.WorkItem {
+	items := make([]domain.WorkItem, n)
+	for i := range items {
+		items[i].Ref = domain.ItemRef{Kind: domain.ItemPR, Repo: "kukv/octoscope", Number: from + i}
+	}
+	return items
+}
+
+// onResults is the tab with the first page read and the cursor on the
+// results, where m reads on.
+func onResults(t *testing.T, src *fakeSource) Model {
+	t.Helper()
+
+	m, _ := New(src).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = open(t, m)
+	m, _ = press(m, "l")
+	return m
+}
+
+func TestMReadsThePageAfterTheResults(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{items: numbered(1, 50), next: "page-2"}
+	m := onResults(t, src)
+	for range 49 {
+		m, _ = press(m, "j")
+	}
+
+	src.items, src.next = numbered(51, 3), ""
+	m, cmd := press(m, "m")
+	m = resolve(t, m, cmd)
+
+	if src.after != "page-2" {
+		t.Errorf("asked for the page after %q, want page-2", src.after)
+	}
+	if len(m.items) != 53 {
+		t.Fatalf("%d results, want the first 50 and the 3 after them", len(m.items))
+	}
+	m, _ = press(m, "j")
+	if ref, _ := m.selectedRef(); ref.Number != 51 {
+		t.Errorf("the row under the 50th is #%d, want #51", ref.Number)
+	}
+	if strings.Contains(m.View(), "53+") {
+		t.Errorf("the last page still claims there is more:\n%s", m.View())
+	}
+}
+
+// With nothing after the results, m would fetch the first page again and the
+// hint would name a key that does nothing.
+func TestMDoesNothingOnTheLastPage(t *testing.T) {
+	t.Parallel()
+
+	m := onResults(t, &fakeSource{items: numbered(1, 50)})
+	if _, cmd := press(m, "m"); cmd != nil {
+		t.Error("m searched with no page left to read")
+	}
+	if strings.Contains(m.View(), i18n.T("footer.search.more")) {
+		t.Errorf("the key bar offers more with no page left:\n%s", m.View())
+	}
+}
+
+// Both of these would put the same page under the results twice, or a page
+// under results about to be replaced.
+func TestMDoesNothingWhileAnAnswerIsOut(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"m", "r"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+
+			m := onResults(t, &fakeSource{items: numbered(1, 50), next: "page-2"})
+			m, _ = press(m, key)
+			if _, cmd := press(m, "m"); cmd != nil {
+				t.Errorf("m searched while the answer to %s was still out", key)
+			}
+		})
+	}
+}
+
+// space changes a filter without searching, so the query the filters mean
+// stops being the one the results came from. Reading on with the new one
+// would put another search's rows under them.
+func TestReadingMoreKeepsToTheQueryTheResultsCameFrom(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{items: numbered(1, 50), next: "page-2"}
+	m := onResults(t, src)
+	m, _ = press(m, "h")
+	m, _ = press(m, "space")
+	if m.query() == "is:open" {
+		t.Fatal("setup: space did not change the query")
+	}
+	m, _ = press(m, "l")
+	m, cmd := press(m, "m")
+	resolve(t, m, cmd)
+
+	if src.query != "is:open" {
+		t.Errorf("read on with %q, want the query the results came from", src.query)
+	}
+}
+
+func TestAPageOfAnEarlierSearchIsDropped(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{items: numbered(1, 50), next: "page-2"}
+	m := onResults(t, src)
+	m, more := press(m, "m")
+	m, again := press(m, "r")
+	src.items = numbered(51, 50)
+	late := more()
+	src.items = numbered(1, 50)
+	m = resolve(t, m, again)
+	m, _ = m.Update(late)
+
+	if len(m.items) != 50 {
+		t.Errorf("%d results, want only the 50 of the search that ran last", len(m.items))
+	}
+}
+
+// A failed page costs only itself: what was read stays, and m asks again.
+func TestAFailedPageLeavesTheResultsAndCanBeRetried(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{items: numbered(1, 50), next: "page-2"}
+	m := onResults(t, src)
+	src.err = errors.New("gh: HTTP 502")
+	m, cmd := press(m, "m")
+	m = resolve(t, m, cmd)
+
+	if !strings.Contains(m.View(), "HTTP 502") {
+		t.Errorf("the failure is not on screen:\n%s", m.View())
+	}
+	if len(m.items) != 50 {
+		t.Errorf("%d results after the failure, want the 50 already read", len(m.items))
+	}
+
+	src.err, src.after = nil, ""
+	m, cmd = press(m, "m")
+	m = resolve(t, m, cmd)
+	if src.after != "page-2" {
+		t.Errorf("asked again for the page after %q, want page-2", src.after)
+	}
+	if m.notice != "" {
+		t.Errorf("the notice of the failure is still up: %q", m.notice)
+	}
+}
+
+// GitHub's cursor counts rows, so an item pushed down between two pages is on
+// both of them.
+func TestAnItemOnTwoPagesIsListedOnce(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{items: numbered(1, 50), next: "page-2"}
+	m := onResults(t, src)
+	src.items = numbered(50, 50)
+	m, cmd := press(m, "m")
+	m = resolve(t, m, cmd)
+
+	if len(m.items) != 99 {
+		t.Errorf("%d results, want 99: #50 is on both pages", len(m.items))
+	}
+}
+
+// The rows already read stay on screen, so the heading is what says m did
+// anything.
+func TestReadingMoreKeepsTheRowsAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	m := onResults(t, &fakeSource{items: numbered(1, 50), next: "page-2"})
+	m, _ = press(m, "m")
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"#1 ", i18n.T("common.loading")} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is not on screen while reading more:\n%s", want, view)
 		}
 	}
 }

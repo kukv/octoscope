@@ -24,6 +24,9 @@ GitHub の返し方が変わったときに気づけることがこの testdata 
 assigned 列を選んだのは、この列だけが PR と Issue の両方を返すため。PR しか
 返さない列を録ると `toWorkItem` の Issue 側の分岐を一度も通さないテストになる。
 
+2026-12-16 に足した `pageInfo` は、この録りものには入っていない。Work の板は読まないためで、
+`pageInfo` の読み取りは `search_items.json` で確かめている。
+
 `@me` を含む検索なので、**録った人が見えるリポジトリを全部なめる**。守るべきは
 「秘密情報が入らないこと」であって「対象が `kukv/octoscope` であること」自体では
 ないので、絞り方を**公開リポジトリすべて**に広げてある。ノードの
@@ -250,16 +253,19 @@ jq . /tmp/counts_partial_raw.json > $D/repo_counts_partial.json
 
 ## `search_items.json`
 
-`work.graphql` を利用者のクエリで叩いた実レスポンス。録った日: 2026-09-12、
-対象: `repo:kukv/octoscope`。`is:pr sort:updated-desc` を付けた版は録り直した
-時点で `kukv/octoscope` に開いている PR が 1 つも無く CLOSED / MERGED しか
-入らなかったため、絞り込みを外して録っている（open な Issue が 1 件（#50）
-残っており、これで OPEN / CLOSED / MERGED の 3 状態が揃う。内訳は
-OPEN 1 件 / CLOSED 4 件 / MERGED 45 件）。
+`work.graphql` を利用者のクエリで叩いた実レスポンスの 1 ページ目。録った日: 2026-12-16、
+対象: `repo:kukv/todo-app`（`gh repo view kukv/todo-app --json isPrivate` で公開を確認済み）。
+文書が `pageInfo` を選ぶようになったのに合わせて録り直した。
+
+録り直すときは次の 2 つがそろう検索を選ぶ。件数が足りるリポジトリのうち、
+応答が小さいものを選んである。
+
+- 1 ページに収まらない（`hasNextPage` が `true` で `endCursor` が入る）
+- 状態が 2 種類以上ある（今は OPEN 11 件 / MERGED 39 件）
 
 ```bash
 gh api graphql -F query=@internal/github/gql/work.graphql \
-  -f search='repo:kukv/octoscope' | jq . > internal/github/gql/testdata/search_items.json
+  -f search='repo:kukv/todo-app' | jq . > internal/github/gql/testdata/search_items.json
 ```
 
 ## `repo_prs.json`
