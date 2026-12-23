@@ -202,3 +202,5 @@ request changes / comment).
 octoscope speaks English and Japanese. The language is chosen from `--lang`
 first, then the settings file, then the operating system locale, and falls
 back to English.
+
+This line was added for testing.
