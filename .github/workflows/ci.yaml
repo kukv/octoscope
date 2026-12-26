@@ -57,7 +57,7 @@ jobs:
           cache: false
       # Installs the tools pinned in mise.toml (gotestsum), so Renovate's
       # mise manager keeps their versions up to date.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       # bash rather than the Windows default of pwsh: PowerShell splits
       # -coverprofile=coverage.out at the dot and hands go a bare ".out",
       # which it then looks for as a package. Git Bash is on the Windows
